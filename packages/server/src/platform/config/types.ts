@@ -30,6 +30,12 @@ export interface R2Config {
   readonly privateBucket: string;
 }
 
+export interface CloudinaryConfig {
+  readonly cloudName: string;
+  readonly apiKey: string;
+  readonly apiSecret: string;
+}
+
 export interface MailjetConfig {
   readonly apiKey: string;
   readonly apiSecret: string;
@@ -60,6 +66,8 @@ export interface AppConfig {
 
   readonly assetsUrl: string | null;
   readonly r2: R2Config | null;
+  /** When set, images and documents are stored here and R2 is not used. */
+  readonly cloudinary: CloudinaryConfig | null;
   readonly mailjet: MailjetConfig | null;
   readonly kek: KekConfig | null;
   readonly blindIndexKey: Buffer | null;

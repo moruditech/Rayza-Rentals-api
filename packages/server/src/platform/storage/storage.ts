@@ -8,6 +8,7 @@ import {
 import { AppError } from '../../shared/index.js';
 import type { AppConfig, IntegrationStatus, R2Config } from '../config/types.js';
 import type { Logger } from '../logging/logger.js';
+import { cloudinaryBucket, cloudinaryPublicUrl, type Fetch } from './cloudinary.js';
 
 export interface PutOptions {
   readonly contentType: string;
@@ -28,7 +29,7 @@ export interface ObjectStorage {
   status(): IntegrationStatus;
   readonly publicBucket: ObjectBucket;
   readonly privateBucket: ObjectBucket;
-  /** Public URL on the assets domain, or null when ASSETS_URL is not set (placeholders are shown). */
+  /** Public URL of an image, or null when no image address is configured (placeholders are shown). */
   publicUrl(key: string): string | null;
 }
 
@@ -39,6 +40,7 @@ export interface StorageOptions {
   client?: Pick<S3Client, 'send'>;
   endpoint?: string;
   forcePathStyle?: boolean;
+  fetch?: Fetch;
 }
 
 function publicUrlFor(assetsUrl: string | null, key: string): string | null {
@@ -53,13 +55,16 @@ function unavailableBucket(): ObjectBucket {
   return { put: fail, get: fail, delete: fail };
 }
 
-/** Cloudflare R2 through its S3 API (Detailed Design 3.3). Or a not-configured adapter (D-23). */
+/** Cloudinary when its keys are set, else Cloudflare R2, else a not-configured adapter (D-23). */
 export function createObjectStorage(options: StorageOptions): ObjectStorage {
   const { config, logger } = options;
-  const r2 = config.r2;
-  const publicUrl = (key: string): string | null => publicUrlFor(config.assetsUrl, key);
+  const { r2, cloudinary } = config;
+  const publicUrl = (key: string): string | null =>
+    cloudinary === null
+      ? publicUrlFor(config.assetsUrl, key)
+      : cloudinaryPublicUrl(cloudinary, key);
 
-  if (r2 === null) {
+  if (cloudinary === null && r2 === null) {
     return {
       status: () => 'not_configured',
       publicBucket: unavailableBucket(),
@@ -68,7 +73,6 @@ export function createObjectStorage(options: StorageOptions): ObjectStorage {
     };
   }
 
-  const client = options.client ?? createS3Client(r2, options);
   let failing = false;
 
   /** Infrastructure failures flip the status; a missing object is not one. */
@@ -84,6 +88,29 @@ export function createObjectStorage(options: StorageOptions): ObjectStorage {
       throw new AppError('SERVICE_UNAVAILABLE', { cause: error });
     }
   }
+
+  const tracked = (inner: ObjectBucket): ObjectBucket => ({
+    put: (key, body, putOptions) => track('put', () => inner.put(key, body, putOptions)),
+    get: (key) => track('get', () => inner.get(key)),
+    delete: (key) => track('delete', () => inner.delete(key)),
+  });
+  const adapter = (publicBucket: ObjectBucket, privateBucket: ObjectBucket): ObjectStorage => ({
+    status: () => (failing ? 'failing' : 'ready'),
+    publicBucket,
+    privateBucket,
+    publicUrl,
+  });
+
+  if (cloudinary !== null) {
+    const send = options.fetch ?? fetch;
+    return adapter(
+      tracked(cloudinaryBucket(cloudinary, 'public', send)),
+      tracked(cloudinaryBucket(cloudinary, 'private', send)),
+    );
+  }
+
+  const r2Config = r2 as R2Config;
+  const client = options.client ?? createS3Client(r2Config, options);
 
   const bucket = (name: string): ObjectBucket => ({
     put: (key, body, putOptions) =>
@@ -121,12 +148,7 @@ export function createObjectStorage(options: StorageOptions): ObjectStorage {
       }),
   });
 
-  return {
-    status: () => (failing ? 'failing' : 'ready'),
-    publicBucket: bucket(r2.publicBucket),
-    privateBucket: bucket(r2.privateBucket),
-    publicUrl,
-  };
+  return adapter(bucket(r2Config.publicBucket), bucket(r2Config.privateBucket));
 }
 
 function createS3Client(r2: R2Config, options: StorageOptions): S3Client {

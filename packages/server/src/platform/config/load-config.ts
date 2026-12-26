@@ -190,6 +190,38 @@ export function loadConfig(env: Env): AppConfig {
         }
       : null;
 
+  // ---- Images and documents (Cloudinary, used instead of R2 when set) ------------------
+  const cloudNote = 'Cloudinary is off. R2 is used if it is set.';
+  remember(env['CLOUDINARY_API_SECRET']);
+  const cloudParts = {
+    cloudName: take(
+      'CLOUDINARY_CLOUD_NAME',
+      'feature',
+      parseString(env['CLOUDINARY_CLOUD_NAME']),
+      cloudNote,
+    ),
+    apiKey: take(
+      'CLOUDINARY_API_KEY',
+      'feature',
+      parseString(env['CLOUDINARY_API_KEY']),
+      cloudNote,
+    ),
+    apiSecret: take(
+      'CLOUDINARY_API_SECRET',
+      'feature',
+      parseString(env['CLOUDINARY_API_SECRET']),
+      cloudNote,
+    ),
+  };
+  const cloudinary =
+    cloudParts.cloudName !== null && cloudParts.apiKey !== null && cloudParts.apiSecret !== null
+      ? {
+          cloudName: cloudParts.cloudName,
+          apiKey: cloudParts.apiKey,
+          apiSecret: cloudParts.apiSecret,
+        }
+      : null;
+
   // ---- Email (Mailjet) ------------------------------------------------------------------
   const mailNote = 'Emails are held in the outbox until Mailjet is configured.';
   remember(env['MAILJET_API_KEY']);
@@ -326,6 +358,7 @@ export function loadConfig(env: Env): AppConfig {
     adminIdleMinutes,
     assetsUrl,
     r2,
+    cloudinary,
     mailjet,
     kek,
     blindIndexKey,
