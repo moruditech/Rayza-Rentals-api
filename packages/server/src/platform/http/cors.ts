@@ -41,7 +41,7 @@ export function cors(
       res.setHeader('Access-Control-Expose-Headers', EXPOSED_HEADERS);
     }
     const preflight = req.method === 'OPTIONS' && req.headers['access-control-request-method'];
-    if (preflight === undefined || preflight === '') {
+    if (!preflight) {
       next();
       return;
     }
