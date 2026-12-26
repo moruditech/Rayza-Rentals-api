@@ -1,0 +1,42 @@
+import type { Request, Router } from 'express';
+import {
+  changeEmailSchema,
+  contactOutcomeSchema,
+  deleteLandlordSchema,
+  objectIdSchema,
+  suspendSchema,
+} from '../../../shared/index.js';
+import type { AccountAdminService } from '../application/account-admin.js';
+import { requireAuth } from './guards.js';
+
+const idOf = (req: Request): string => objectIdSchema.parse(req.params['id']);
+
+export function registerAccountAdminRoutes(router: Router, service: AccountAdminService): void {
+  router.get('/contact-requests', async (_req, res) => {
+    res.json({ items: await service.contactRequests() });
+  });
+  router.post('/contact-requests/:id/outcome', async (req, res) => {
+    const { outcome } = contactOutcomeSchema.parse(req.body ?? {});
+    await service.closeContactRequest(requireAuth(req).userId, idOf(req), outcome);
+    res.status(204).end();
+  });
+  router.post('/landlords/:id/change-email', async (req, res) => {
+    const input = changeEmailSchema.parse(req.body ?? {});
+    await service.changeEmail(requireAuth(req).userId, idOf(req), input);
+    res.status(204).end();
+  });
+  router.post('/landlords/:id/suspend', async (req, res) => {
+    const { reason } = suspendSchema.parse(req.body ?? {});
+    await service.suspend(requireAuth(req).userId, idOf(req), reason);
+    res.status(204).end();
+  });
+  router.post('/landlords/:id/reinstate', async (req, res) => {
+    await service.reinstate(requireAuth(req).userId, idOf(req));
+    res.status(204).end();
+  });
+  router.post('/landlords/:id/delete', async (req, res) => {
+    deleteLandlordSchema.parse(req.body ?? {});
+    await service.deleteLandlord(requireAuth(req).userId, idOf(req));
+    res.status(204).end();
+  });
+}

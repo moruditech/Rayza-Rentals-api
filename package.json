@@ -1,0 +1,35 @@
+{
+  "name": "rayza-rentals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rayza Rentals: verified rental room listings for Witbank (LekkerQ (Pty) Ltd)",
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "build": "npm run build -w @rayza/server",
+    "typecheck": "npm run typecheck -w @rayza/server",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "boundaries": "depcruise packages/server/src --config .dependency-cruiser.cjs",
+    "test": "npm run test -w @rayza/server",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run boundaries && npm test && npm run build",
+    "spec": "node api-spec/build.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.0.0",
+    "dependency-cruiser": "^18.9.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
+  }
+}

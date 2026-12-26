@@ -1,0 +1,34 @@
+{
+  "name": "@rayza/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "create-admin": "node scripts/create-admin.mjs",
+    "seed": "node scripts/seed.mjs",
+    "rewrap-keys": "node scripts/rewrap-keys.mjs",
+    "reindex-blind": "node scripts/reindex-blind.mjs",
+    "seed-staging": "node scripts/seed-staging.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1188.0",
+    "argon2": "^0.45.2",
+    "express": "^5.3.0",
+    "helmet": "^9.0.0",
+    "mongodb": "^7.10.0",
+    "multer": "^2.5.0",
+    "otplib": "^13.6.0",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/supertest": "^7.2.1",
+    "mongodb-memory-server": "^12.0.0",
+    "supertest": "^7.3.2"
+  }
+}

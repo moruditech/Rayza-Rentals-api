@@ -1,0 +1,657 @@
+// Writes api-spec/openapi.json. Request bodies come from the server's own zod schemas; responses are
+// described here and must be kept in step with the DTO types in packages/server/src/shared/schemas.
+//
+//   npm run build && npm run spec
+import { writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+
+const sharedPath = process.env.SHARED_DIST ?? 'packages/server/dist/shared/index.js';
+const S = await import(pathToFileURL(resolve(sharedPath)).href);
+const { z } = S;
+
+/* ---------- small helpers ---------- */
+const str = { type: 'string' };
+const int = { type: 'integer' };
+const num = { type: 'number' };
+const bool = { type: 'boolean' };
+const time = { type: 'string', format: 'date-time' };
+const day = { type: 'string', format: 'date' };
+const one = (values) => ({ type: 'string', enum: [...values] });
+const nul = (schema) => ({ anyOf: [schema, { type: 'null' }] });
+const arr = (items) => ({ type: 'array', items });
+const map = (additionalProperties) => ({ type: 'object', additionalProperties });
+const obj = (properties) => ({ type: 'object', properties, required: Object.keys(properties) });
+const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
+const items = (name) => obj({ items: arr(ref(name)) });
+const plus = (name, properties) => ({ allOf: [ref(name), obj(properties)] });
+
+const terms = obj(Object.fromEntries(S.TERM_KEYS.map((key) => [key, bool])));
+const tier = one(S.VERIFICATION_TIERS);
+const status = one(S.LISTING_STATUSES);
+const photo = obj({ thumbUrl: nul(str), displayUrl: nul(str), width: int, height: int });
+
+/* ---------- responses ---------- */
+const card = {
+  slug: str,
+  roomType: nul(one(S.ROOM_TYPES)),
+  rentCents: int,
+  area: obj({ name: str, townName: str }),
+  terms: arr(one(S.TERM_KEYS)),
+  inclusions: arr(one(S.INCLUSIONS)),
+  tier: one(['documents_checked', 'visited']),
+  lastConfirmedAvailableAt: nul(time),
+  thumbUrl: nul(str),
+  thumbWidth: nul(int),
+  thumbHeight: nul(int),
+};
+
+const listing = {
+  id: str,
+  slug: str,
+  status,
+  propertyId: str,
+  area: nul(obj({ id: str, name: str, townName: str })),
+  roomType: nul(one(S.ROOM_TYPES)),
+  rentCents: nul(int),
+  depositCents: nul(int),
+  inclusions: arr(one(S.INCLUSIONS)),
+  sharing: nul(one(S.SHARING_ARRANGEMENTS)),
+  occupants: nul(int),
+  rules: arr(str),
+  description: str,
+  terms,
+  availableFrom: nul(day),
+  photos: arr(plus('PhotoSize', { id: str })),
+  expiresAt: nul(time),
+  reviewNote: nul(str),
+  tier,
+  createdAt: time,
+  updatedAt: time,
+};
+
+const verification = {
+  id: str,
+  kind: one(['documents', 'visit']),
+  status: one(['submitted', 'approved', 'rejected']),
+  listingId: nul(str),
+  preferredDay: nul(day),
+  note: str,
+  reason: nul(str),
+  documents: arr(obj({ id: str, name: str, contentType: str, size: int, available: bool })),
+  createdAt: time,
+  decidedAt: nul(time),
+};
+
+const state = one(['ready', 'not_configured', 'failing']);
+
+const schemas = {
+  Error: obj({
+    error: {
+      type: 'object',
+      properties: { code: one(S.ERROR_CODES), message: str, fields: map(arr(str)), requestId: str },
+      required: ['code', 'message'],
+    },
+  }),
+  PhotoSize: photo,
+  Location: obj({
+    id: str,
+    type: one(S.LOCATION_TYPES),
+    name: str,
+    slug: str,
+    parentId: nul(str),
+    active: bool,
+  }),
+  ListingCard: obj(card),
+  SearchPage: obj({
+    items: arr(ref('ListingCard')),
+    nextCursor: nul(str),
+    total: int,
+    facets: obj({
+      areas: {
+        ...map(int),
+        description: 'Rooms per area ID, with every filter except the area applied.',
+      },
+      roomTypes: {
+        ...map(int),
+        description: 'Rooms per room type, with every filter except the room type applied.',
+      },
+      terms: { ...map(int), description: 'Rooms in the result that accept each term.' },
+      visited: { ...int, description: 'Rooms in the result that staff have visited.' },
+      rentHistogram: {
+        ...arr(int),
+        description:
+          '8 bars, each R300 (30000 cents) wide: bar n counts rents from n x 30000 cents up to the next bar. ' +
+          'The last bar has no upper limit. Every filter except rent is applied.',
+      },
+      withoutMaxRent: {
+        ...int,
+        description: 'Rooms that would match if the maximum rent were removed.',
+      },
+    }),
+  }),
+  PublicListing: obj({
+    ...card,
+    terms,
+    depositCents: nul(int),
+    sharing: nul(one(S.SHARING_ARRANGEMENTS)),
+    occupants: nul(int),
+    rules: arr(str),
+    description: str,
+    availableFrom: nul(day),
+    photos: arr(ref('PhotoSize')),
+    landlordName: str,
+    shareImageUrl: nul(str),
+    landmarks: nul(str),
+    approximateLocation: nul(obj({ lat: num, lng: num })),
+  }),
+  Sitemap: obj({
+    rooms: arr(obj({ slug: str, updatedAt: time })),
+    areas: arr(obj({ id: str, slug: str, name: str, rooms: int })),
+  }),
+  Account: obj({
+    id: str,
+    role: one(S.USER_ROLES),
+    fullName: str,
+    email: str,
+    mobile: nul(str),
+    whatsappNumber: nul(str),
+  }),
+  Property: obj({
+    id: str,
+    areaId: str,
+    areaName: str,
+    townName: str,
+    exactAddress: str,
+    latitude: nul(num),
+    longitude: nul(num),
+    landmarks: nul(str),
+    livesOnProperty: bool,
+  }),
+  Listing: obj(listing),
+  AdminListing: plus('Listing', {
+    landlordUserId: str,
+    landlordName: str,
+    mobile: nul(str),
+    whatsappNumber: nul(str),
+    exactAddress: str,
+    landlordChecked: bool,
+  }),
+  ListingStats: obj({
+    days: int,
+    items: arr(
+      obj({
+        listingId: str,
+        views: int,
+        whatsapp: int,
+        calls: int,
+        totalViews: int,
+        totalContacts: int,
+      }),
+    ),
+  }),
+  Verification: obj(verification),
+  VerificationList: obj({ items: arr(ref('Verification')), tier }),
+  AdminVerification: plus('Verification', { landlordUserId: str, landlordName: str, tier }),
+  Availability: obj({
+    areaName: str,
+    roomType: nul(one(S.ROOM_TYPES)),
+    rentCents: nul(int),
+    expiresAt: time,
+  }),
+  ContactRequest: obj({
+    id: str,
+    name: str,
+    mobile: str,
+    message: str,
+    landlordUserId: nul(str),
+    createdAt: time,
+  }),
+  AdminLandlord: obj({
+    userId: str,
+    fullName: str,
+    email: str,
+    mobile: nul(str),
+    whatsappNumber: nul(str),
+    tier,
+    suspended: bool,
+  }),
+  AdminRoom: obj({ id: str, status, areaName: str, exactAddress: str }),
+  AdminReport: obj({
+    id: str,
+    kind: one(['report', 'unavailable', 'reused_photo', 'blocklist']),
+    reason: nul(one(S.REPORT_REASONS)),
+    details: str,
+    flagCount: int,
+    flagThreshold: int,
+    photoHash: nul(str),
+    createdAt: time,
+    overdue: bool,
+    landlordUserId: str,
+    room: nul(
+      obj({ id: str, slug: str, status, areaName: str, roomType: nul(one(S.ROOM_TYPES)), rentCents: nul(int), removed: bool }),
+    ),
+    relatedRoomId: nul(str),
+  }),
+  ReportSummary: obj({ open: int, overdue: int, total: int }),
+  BlocklistEntry: obj({
+    id: str,
+    type: one(S.BLOCKLIST_TYPES),
+    hashPreview: str,
+    reason: str,
+    createdAt: time,
+  }),
+  AdminStats: obj({
+    days: int,
+    listings: map(int),
+    views: int,
+    contacts: int,
+    daily: arr(obj({ date: day, views: int, contacts: int })),
+  }),
+  SystemStatus: obj({
+    database: state,
+    email: state,
+    storage: state,
+    encryption: state,
+    emailLookup: state,
+    nameSearch: state,
+    publicSiteUrl: state,
+    landlordAppUrl: state,
+    adminAppUrl: state,
+    assetsUrl: state,
+    heldEmails: int,
+  }),
+  AuditPage: obj({
+    items: arr(
+      obj({
+        id: str,
+        at: time,
+        actorId: nul(str),
+        actorRole: one(S.AUDIT_ACTOR_ROLES),
+        action: str,
+        entity: obj({ type: str, id: nul(str) }),
+        fields: arr(str),
+        meta: { type: 'object' },
+      }),
+    ),
+    nextCursor: nul(str),
+  }),
+};
+
+/* ---------- operations ---------- */
+const json = (schema) => ({ 'application/json': { schema } });
+const fromZod = (schema) => {
+  const { $schema: _drop, ...rest } = z.toJSONSchema(schema, {
+    io: 'input',
+    unrepresentable: 'any',
+  });
+  return rest;
+};
+
+const paths = {};
+function op(method, path, summary, options = {}) {
+  const { auth, body, multipart, query, status: code = 200, response, limit } = options;
+  const parameters = [...path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({
+    name,
+    in: 'path',
+    required: true,
+    schema: str,
+  }));
+  for (const [name, schema] of Object.entries(query ?? {}))
+    parameters.push({ name, in: 'query', required: false, schema });
+  if (auth && method !== 'get') parameters.push({ $ref: '#/components/parameters/RayzaRequest' });
+  const requestBody = body ?? multipart;
+  (paths[path] ??= {})[method] = {
+    summary: limit ? `${summary}. Limit: ${limit}` : summary,
+    security: auth ? [{ [auth]: [] }] : [],
+    ...(parameters.length ? { parameters } : {}),
+    ...(body ? { requestBody: { required: true, content: json(fromZod(body)) } } : {}),
+    ...(multipart
+      ? {
+          requestBody: {
+            required: true,
+            content: { 'multipart/form-data': { schema: requestBody } },
+          },
+        }
+      : {}),
+    responses: {
+      [code]: { description: 'Success', ...(response ? { content: json(response) } : {}) },
+      default: { description: 'Error. A 429 carries Retry-After.', content: json(ref('Error')) },
+    },
+  };
+}
+
+const L = 'landlordSession';
+const A = 'adminSession';
+
+op('get', '/api/locations', 'Towns and areas (cached 5 minutes)', { response: items('Location') });
+op('get', '/api/listings', 'Search public rooms, 12 a page (cached 1 minute)', {
+  query: {
+    areaId: str,
+    minRentCents: int,
+    maxRentCents: int,
+    roomType: one(S.ROOM_TYPES),
+    terms: { type: 'string', description: 'Comma separated' },
+    visitedOnly: bool,
+    sort: one(['recent', 'rent_asc', 'rent_desc', 'verification']),
+    cursor: str,
+  },
+  response: ref('SearchPage'),
+});
+op('get', '/api/listings/{slug}', 'One public room (cached 1 minute). 404 if not public', {
+  response: ref('PublicListing'),
+});
+op('get', '/api/sitemap', 'Public rooms and areas', { response: ref('Sitemap') });
+op('post', '/api/listings/{slug}/view', 'Count a view', {
+  body: S.viewRequestSchema,
+  status: 204,
+  limit: 'over the limit, views are silently not counted',
+});
+op('post', '/api/listings/{slug}/contact', 'Reveal the WhatsApp or call link', {
+  body: S.contactRequestSchema,
+  response: obj({ url: str }),
+  limit: '30 an hour per visitor',
+});
+op('post', '/api/listings/{slug}/reports', 'Report a room', {
+  body: S.reportSchema,
+  status: 204,
+  limit: '5 an hour per visitor',
+});
+op('post', '/api/listings/{slug}/unavailable', 'Flag a room as taken', {
+  status: 204,
+  limit: '5 an hour per visitor',
+});
+op('get', '/api/availability/{token}', 'The question in an availability email', {
+  response: ref('Availability'),
+});
+op('post', '/api/availability/{token}', 'Answer it', {
+  body: S.availabilityAnswerSchema,
+  status: 204,
+});
+op('post', '/api/contact-admin', 'Ask an administrator for help', {
+  body: S.contactAdminSchema,
+  status: 202,
+  response: obj({ received: bool }),
+  limit: '5 an hour per visitor, 3 a day per mobile',
+});
+
+op('post', '/api/auth/register', 'Register a landlord', {
+  body: S.registerSchema,
+  status: 201,
+  response: obj({ status: str }),
+  limit: '10 an hour per visitor',
+});
+op('post', '/api/auth/verify-email', 'Confirm the email address', {
+  body: S.verifyEmailSchema,
+  response: obj({ status: str }),
+});
+op('post', '/api/auth/resend-verification', 'Send the confirmation again', {
+  body: S.resendVerificationSchema,
+  status: 202,
+  response: obj({ status: str }),
+  limit: '10 an hour per visitor, 3 per account',
+});
+op('post', '/api/auth/login', 'Landlord sign-in. Sets the rayza_sid cookie', {
+  body: S.loginSchema,
+  response: ref('Account'),
+  limit: 'growing delays after failures',
+});
+op('post', '/api/auth/logout', 'Landlord sign-out', { status: 204 });
+op('post', '/api/auth/forgot-password', 'Ask for a reset link', {
+  body: S.forgotPasswordSchema,
+  status: 202,
+  response: obj({ status: str }),
+  limit: '10 an hour per visitor, 3 per account',
+});
+op('post', '/api/auth/reset-password', 'Set a new password from a link', {
+  body: S.resetPasswordSchema,
+  response: obj({ status: str }),
+});
+
+op('get', '/api/me', 'The signed-in landlord', { auth: L, response: ref('Account') });
+op('patch', '/api/me', 'Change name or numbers', {
+  auth: L,
+  body: S.updateAccountSchema,
+  response: ref('Account'),
+});
+op('delete', '/api/me', 'Delete my personal data, permanently', {
+  auth: L,
+  body: S.deleteOwnAccountSchema,
+  status: 204,
+});
+op('post', '/api/me/password', 'Change password. Ends other sessions', {
+  auth: L,
+  body: S.changePasswordSchema,
+  response: obj({ status: str }),
+  limit: 'growing delays after failures',
+});
+op('get', '/api/me/properties', 'My properties', { auth: L, response: items('Property') });
+op('post', '/api/me/properties', 'Add a property', {
+  auth: L,
+  body: S.propertyCreateSchema,
+  status: 201,
+  response: ref('Property'),
+});
+op('get', '/api/me/properties/{id}', 'One property', { auth: L, response: ref('Property') });
+op('patch', '/api/me/properties/{id}', 'Change a property', {
+  auth: L,
+  body: S.propertyUpdateSchema,
+  response: obj({ property: ref('Property'), listingsReturnedToReview: int }),
+});
+op('get', '/api/me/listings', 'My listings', { auth: L, response: items('Listing') });
+op('post', '/api/me/listings', 'Start a draft', {
+  auth: L,
+  body: S.listingCreateSchema,
+  status: 201,
+  response: ref('Listing'),
+});
+op('get', '/api/me/listings/{id}', 'One listing', { auth: L, response: ref('Listing') });
+op('patch', '/api/me/listings/{id}', 'Save listing fields', {
+  auth: L,
+  body: S.listingUpdateSchema,
+  response: ref('Listing'),
+});
+op('delete', '/api/me/listings/{id}', 'Remove a listing', { auth: L, status: 204 });
+op('post', '/api/me/listings/{id}/photos', 'Add one photo (JPEG, PNG or WebP, 6 MB at most)', {
+  auth: L,
+  multipart: obj({ photo: { type: 'string', format: 'binary' } }),
+  status: 201,
+  response: ref('Listing'),
+  limit: '60 an hour',
+});
+op('patch', '/api/me/listings/{id}/photos', 'Reorder photos', {
+  auth: L,
+  body: S.photoOrderSchema,
+  response: ref('Listing'),
+});
+op('delete', '/api/me/listings/{id}/photos/{photoId}', 'Remove a photo', {
+  auth: L,
+  response: ref('Listing'),
+});
+for (const [path, label] of [
+  ['submit', 'Send for review'],
+  ['pause', 'Pause'],
+  ['resume', 'Resume'],
+  ['rented', 'Mark as rented'],
+  ['renew', 'Renew'],
+])
+  op('post', `/api/me/listings/{id}/${path}`, label, { auth: L, response: ref('Listing') });
+op('get', '/api/me/stats', 'Views and contacts per listing', {
+  auth: L,
+  query: { days: { type: 'integer', minimum: 1, maximum: 90, default: 30 } },
+  response: ref('ListingStats'),
+});
+op('get', '/api/me/verifications', 'My verification requests and level', {
+  auth: L,
+  response: ref('VerificationList'),
+});
+op('post', '/api/me/verifications', 'Upload up to 4 documents together, 5 MB each', {
+  auth: L,
+  multipart: obj({ documents: arr({ type: 'string', format: 'binary' }) }),
+  status: 201,
+  response: ref('Verification'),
+  limit: '10 an hour',
+});
+op('post', '/api/me/verifications/visit-request', 'Ask for a visit', {
+  auth: L,
+  body: S.visitRequestSchema,
+  status: 201,
+  response: ref('Verification'),
+});
+
+op('post', '/api/admin/auth/login', 'Password step. Sets a pending rayza_admin_sid cookie', {
+  body: S.adminLoginSchema,
+  response: obj({ mfaRequired: bool }),
+  limit: 'growing delays after failures',
+});
+paths['/api/admin/auth/login'].post.parameters = [{ $ref: '#/components/parameters/RayzaRequest' }];
+op('post', '/api/admin/auth/totp', 'Six-digit code step', {
+  auth: A,
+  body: S.totpCodeSchema,
+  response: obj({ status: str }),
+  limit: '5 wrong codes',
+});
+op('post', '/api/admin/auth/logout', 'Admin sign-out', { auth: A, status: 204 });
+op('get', '/api/admin/me', 'The signed-in administrator', { auth: A, response: ref('Account') });
+op('get', '/api/admin/stats', 'Counts and a 7-day series', {
+  auth: A,
+  response: ref('AdminStats'),
+});
+op('get', '/api/admin/system/status', 'Integration states', {
+  auth: A,
+  response: ref('SystemStatus'),
+});
+op('get', '/api/admin/audit-logs', 'Audit log', {
+  auth: A,
+  query: { limit: int, cursor: str, action: str, actorId: str, entityType: str, entityId: str },
+  response: ref('AuditPage'),
+});
+op('get', '/api/admin/listings/queue', 'Listings waiting for review', {
+  auth: A,
+  response: items('AdminListing'),
+});
+op('post', '/api/admin/listings/{id}/decision', 'Approve, reject or request changes', {
+  auth: A,
+  body: S.listingDecisionSchema,
+  status: 204,
+});
+op('post', '/api/admin/listings/{id}/visit', 'Record a visit', { auth: A, status: 204 });
+op('get', '/api/admin/landlords/search', 'Find a landlord', {
+  auth: A,
+  query: { q: str },
+  response: items('AdminLandlord'),
+  limit: '30 a minute',
+});
+op('get', '/api/admin/landlords/{id}', 'One landlord', { auth: A, response: ref('AdminLandlord') });
+op('get', '/api/admin/landlords/{id}/rooms', 'Their rooms', {
+  auth: A,
+  response: items('AdminRoom'),
+});
+op('post', '/api/admin/landlords/{id}/change-email', 'Change their email', {
+  auth: A,
+  body: S.changeEmailSchema,
+  status: 204,
+});
+op('post', '/api/admin/landlords/{id}/suspend', 'Suspend', {
+  auth: A,
+  body: S.suspendSchema,
+  status: 204,
+});
+op('post', '/api/admin/landlords/{id}/reinstate', 'Reinstate', { auth: A, status: 204 });
+op('post', '/api/admin/landlords/{id}/delete', 'Delete their data', {
+  auth: A,
+  body: S.deleteLandlordSchema,
+  status: 204,
+});
+op('get', '/api/admin/contact-requests', 'Open help requests', {
+  auth: A,
+  response: items('ContactRequest'),
+});
+op('post', '/api/admin/contact-requests/{id}/outcome', 'Close one', {
+  auth: A,
+  body: S.contactOutcomeSchema,
+  status: 204,
+});
+op('get', '/api/admin/verifications', 'Waiting requests, or one landlord’s', {
+  auth: A,
+  query: { landlord: str },
+  response: items('AdminVerification'),
+});
+op('post', '/api/admin/verifications/{id}/decision', 'Approve or reject', {
+  auth: A,
+  body: S.verificationDecisionSchema,
+  status: 204,
+});
+op(
+  'post',
+  '/api/admin/verifications/{id}/documents/{docId}/link',
+  'Make a single-use viewing link (5 minutes)',
+  { auth: A, status: 201, response: obj({ url: str }) },
+);
+op('get', '/api/admin/verifications/{id}/documents/{docId}', 'Open the document', {
+  auth: A,
+  query: { token: str },
+});
+op('get', '/api/admin/reports', 'Open reports', { auth: A, response: items('AdminReport') });
+op('post', '/api/admin/reports/{id}/action', 'Act on a report', {
+  auth: A,
+  body: S.reportActionSchema,
+  status: 204,
+});
+op('get', '/api/admin/report-summary', 'Report counts', {
+  auth: A,
+  response: ref('ReportSummary'),
+});
+op('get', '/api/admin/blocklist', 'Blocklist', { auth: A, response: items('BlocklistEntry') });
+op('post', '/api/admin/blocklist', 'Block a mobile, email or photo hash', {
+  auth: A,
+  body: S.blocklistEntrySchema,
+  status: 204,
+});
+op('delete', '/api/admin/blocklist/{id}', 'Unblock', { auth: A, status: 204 });
+
+op('get', '/api/admin/locations', 'All places, including switched-off ones', {
+  auth: A,
+  response: items('Location'),
+});
+op('post', '/api/admin/locations', 'Add a place', {
+  auth: A,
+  body: S.locationCreateSchema,
+  status: 201,
+  response: ref('Location'),
+});
+op('patch', '/api/admin/locations/{id}', 'Change or switch off a place', {
+  auth: A,
+  body: S.locationUpdateSchema,
+  response: ref('Location'),
+});
+
+const spec = {
+  openapi: '3.1.0',
+  info: {
+    title: 'Rayza Rentals API',
+    version: '1.0.0',
+    description:
+      'Send requests with credentials from the dashboards. Every POST, PATCH and DELETE under /api/auth, /api/me and /api/admin from a browser needs the X-Rayza-Request header. ' +
+      'A tenant web server may send X-Server-Auth (TENANT_SERVER_SECRET) and X-Client-IP so limits apply per visitor. Money is whole cents.',
+  },
+  paths,
+  components: {
+    schemas,
+    parameters: {
+      RayzaRequest: {
+        name: 'X-Rayza-Request',
+        in: 'header',
+        required: true,
+        schema: { type: 'string', example: '1' },
+      },
+    },
+    securitySchemes: {
+      landlordSession: { type: 'apiKey', in: 'cookie', name: 'rayza_sid' },
+      adminSession: { type: 'apiKey', in: 'cookie', name: 'rayza_admin_sid' },
+    },
+  },
+};
+
+writeFileSync(new URL('openapi.json', import.meta.url), `${JSON.stringify(spec, null, 2)}\n`);
+console.log(`openapi.json: ${Object.keys(paths).length} paths`);

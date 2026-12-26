@@ -1,0 +1,274 @@
+/**
+ * Email templates (Implementation Plan 7.2). Pure: they turn data into a subject and text.
+ * Priority decides the order when the daily cap is reached: 1 is sent first.
+ * Phase 5 has the account templates. Listing and reminder templates are added in Phases 7 and 9.
+ */
+
+export interface TemplateDataMap {
+  /** Link to confirm a new account's email address (FR-L1). */
+  email_verification: { token: string };
+  /** Link to set a new password (FR-L10). */
+  password_reset: { token: string };
+  /** Link sent to the new address when an administrator changes a landlord's email (FR-A8). */
+  admin_email_change: { token: string };
+  /** Listing review results (FR-A1). */
+  listing_approved: { areaName: string };
+  listing_rejected: { areaName: string; reason: string };
+  listing_changes_requested: { areaName: string; reason: string };
+  listing_restored: { areaName: string; reason: string };
+  listing_suspended: { areaName: string; reason: string };
+  listing_removed: { areaName: string; reason: string };
+  availability_reminder: { token: string; areaName: string; days: string };
+  email_changed_notice: Record<string, never>;
+  account_suspended: { reason: string };
+  account_reinstated: Record<string, never>;
+  /** To administrators: visitors say a room is taken (FR-S3). */
+  admin_room_flagged: { areaName: string; flags: string; url: string };
+}
+
+export type TemplateName = keyof TemplateDataMap;
+export type EmailPriority = 1 | 2 | 3;
+
+interface TemplateDefinition<T extends TemplateName> {
+  readonly priority: EmailPriority;
+  /** True when the email contains a link, which needs LANDLORD_APP_URL (links are never built from request headers). */
+  readonly needsLink: boolean;
+  render(data: TemplateDataMap[T], context: RenderContext): RenderedEmail;
+}
+
+export interface RenderContext {
+  /** LANDLORD_APP_URL, an origin without a trailing slash. */
+  readonly appUrl: string;
+  readonly recipientName: string | undefined;
+}
+
+export interface RenderedEmail {
+  readonly subject: string;
+  readonly text: string;
+  readonly html: string;
+}
+
+const escapeHtml = (value: string): string =>
+  value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char,
+  );
+
+function link(appUrl: string, path: string, token: string): string {
+  return `${appUrl}${path}?token=${encodeURIComponent(token)}`;
+}
+
+function layout(options: {
+  name: string | undefined;
+  intro: string;
+  buttonText: string;
+  url: string;
+  outro: string;
+}): { text: string; html: string } {
+  const greeting = options.name === undefined ? 'Hello,' : `Hello ${options.name},`;
+  const text = [
+    greeting,
+    '',
+    options.intro,
+    '',
+    `${options.buttonText}: ${options.url}`,
+    '',
+    options.outro,
+    '',
+    'Rayza Rentals',
+  ].join('\n');
+  const html = [
+    `<p>${escapeHtml(greeting)}</p>`,
+    `<p>${escapeHtml(options.intro)}</p>`,
+    `<p><a href="${escapeHtml(options.url)}" style="display:inline-block;padding:12px 20px;background:#1d4ed8;color:#ffffff;text-decoration:none;border-radius:8px">${escapeHtml(options.buttonText)}</a></p>`,
+    `<p>If the button does not work, copy this address into your browser:<br>${escapeHtml(options.url)}</p>`,
+    `<p>${escapeHtml(options.outro)}</p>`,
+    '<p>Rayza Rentals</p>',
+  ].join('\n');
+  return { text, html };
+}
+
+const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
+  email_verification: {
+    priority: 1,
+    needsLink: true,
+    render: (data, { appUrl, recipientName }) => ({
+      subject: 'Confirm your email address',
+      ...layout({
+        name: recipientName,
+        intro:
+          'Thank you for registering with Rayza Rentals. Please confirm your email address to activate your account.',
+        buttonText: 'Confirm my email',
+        url: link(appUrl, '/verify-email', data.token),
+        outro: 'If you did not register, you can ignore this email.',
+      }),
+    }),
+  },
+  password_reset: {
+    priority: 1,
+    needsLink: true,
+    render: (data, { appUrl, recipientName }) => ({
+      subject: 'Reset your password',
+      ...layout({
+        name: recipientName,
+        intro:
+          'We received a request to reset your Rayza Rentals password. The link below works once and expires soon.',
+        buttonText: 'Choose a new password',
+        url: link(appUrl, '/reset-password', data.token),
+        outro:
+          'If you did not ask for this, you can ignore this email. Your password has not changed.',
+      }),
+    }),
+  },
+  admin_email_change: {
+    priority: 1,
+    needsLink: true,
+    render: (data, { appUrl, recipientName }) => ({
+      subject: 'Confirm your new email address',
+      ...layout({
+        name: recipientName,
+        intro:
+          'An administrator changed the email address on your Rayza Rentals account to this one, after checking your identity. Please confirm it.',
+        buttonText: 'Confirm my email',
+        url: link(appUrl, '/verify-email', data.token),
+        outro: 'If you did not ask for this change, please contact us.',
+      }),
+    }),
+  },
+  listing_approved: {
+    priority: 2,
+    needsLink: true,
+    render: (data, context) =>
+      listingEmail(
+        'Your room is approved',
+        (area) => `Your room in ${area} has been approved.`,
+      ).render({ areaName: data.areaName, reason: '' }, context),
+  },
+  listing_rejected: listingEmail(
+    'Your room was not approved',
+    (area) => `Your room in ${area} was not approved.`,
+  ),
+  listing_changes_requested: listingEmail(
+    'Please change your room listing',
+    (area) => `Your room in ${area} needs changes before it can be approved.`,
+  ),
+  listing_restored: listingEmail(
+    'Your room is showing again',
+    (area) => `We checked your room in ${area}. It is showing to tenants again.`,
+  ),
+  listing_suspended: listingEmail(
+    'Your room has been suspended',
+    (area) => `We suspended your room in ${area}. Tenants can no longer see it.`,
+  ),
+  listing_removed: listingEmail(
+    'Your room has been removed',
+    (area) => `We removed your room in ${area} from Rayza Rentals.`,
+  ),
+  availability_reminder: {
+    priority: 3,
+    needsLink: true,
+    render: (data, { appUrl, recipientName }) => ({
+      subject: 'Is your room still available?',
+      ...layout({
+        name: recipientName,
+        intro: `Your room in ${data.areaName} will be hidden in ${data.days === '1' ? '1 day' : `${data.days} days`} unless you confirm it.`,
+        buttonText: 'Answer now',
+        url: link(appUrl, '/confirm-availability', data.token),
+        outro: 'It takes one tap. You can also renew it on your dashboard.',
+      }),
+    }),
+  },
+  email_changed_notice: notice(
+    'Your email address was changed',
+    () =>
+      'An administrator changed the email address on your account. If you did not ask for this, contact us now.',
+  ),
+  account_suspended: notice<'account_suspended'>(
+    'Your account has been suspended',
+    (data) => `Your rooms are hidden from tenants. Reason: ${data.reason}`,
+  ),
+  account_reinstated: notice(
+    'Your account is active again',
+    () => 'Your suspension has ended. Your live rooms show again.',
+  ),
+  admin_room_flagged: {
+    priority: 2,
+    // The link is to the admin console, passed in the data, not to LANDLORD_APP_URL.
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'A room has been flagged as taken',
+      ...layout({
+        name: recipientName,
+        intro: `${data.flags} visitors say a room in ${data.areaName} may already be taken. It is still showing to tenants.`,
+        buttonText: 'Open the admin console',
+        url: String(data.url),
+        outro:
+          'Check whether it is taken, then remove or suspend it from the reports queue, or restore it to clear the flags.',
+      }),
+    }),
+  },
+};
+
+/** A short message about the account. */
+function notice<T extends 'email_changed_notice' | 'account_suspended' | 'account_reinstated'>(
+  subject: string,
+  intro: (data: TemplateDataMap[T]) => string,
+): TemplateDefinition<T> {
+  return {
+    priority: 1,
+    needsLink: true,
+    render: (data, { appUrl, recipientName }) => ({
+      subject,
+      ...layout({
+        name: recipientName,
+        intro: intro(data),
+        buttonText: 'Contact us',
+        url: `${appUrl}/contact-admin`,
+        outro: 'Rayza Rentals',
+      }),
+    }),
+  };
+}
+
+function listingEmail<
+  T extends
+    | 'listing_rejected'
+    | 'listing_changes_requested'
+    | 'listing_restored'
+    | 'listing_suspended'
+    | 'listing_removed',
+>(subject: string, intro: (areaName: string) => string): TemplateDefinition<T> {
+  return {
+    priority: 2,
+    needsLink: true,
+    render: (data, { appUrl, recipientName }) => ({
+      subject,
+      ...layout({
+        name: recipientName,
+        intro: `${intro(data.areaName)}${data.reason === '' ? '' : ` Reason: ${data.reason}`}`,
+        buttonText: 'Open my rooms',
+        url: `${appUrl}/dashboard`,
+        outro: 'You can see all your rooms on your dashboard.',
+      }),
+    }),
+  };
+}
+
+export function templatePriority(name: TemplateName): EmailPriority {
+  return definitions[name].priority;
+}
+
+export function templateNeedsLink(name: TemplateName): boolean {
+  return definitions[name].needsLink;
+}
+
+export function renderTemplate<T extends TemplateName>(
+  name: T,
+  data: TemplateDataMap[T],
+  context: RenderContext,
+): RenderedEmail {
+  return (definitions[name] as TemplateDefinition<T>).render(data, context);
+}
+
+export const TEMPLATE_NAMES = Object.keys(definitions) as TemplateName[];

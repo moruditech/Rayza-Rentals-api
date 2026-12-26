@@ -1,0 +1,84 @@
+import type { RequestHandler } from 'express';
+import { createAvailabilityModule } from '../modules/availability/index.js';
+import { createAuditModule } from '../modules/audit/index.js';
+import { createAnalyticsModule } from '../modules/analytics/index.js';
+import { createIdentityModule, type IdentityApi } from '../modules/identity/index.js';
+import { createLandlordsModule, type LandlordsApi } from '../modules/landlords/index.js';
+import { createListingsModule } from '../modules/listings/index.js';
+import { createLocationsModule, type LocationsApi } from '../modules/locations/index.js';
+import { createMediaModule, type MediaApi } from '../modules/media/index.js';
+import { createModerationModule } from '../modules/moderation/index.js';
+import { createNotificationsModule } from '../modules/notifications/index.js';
+import { createVerificationModule } from '../modules/verification/index.js';
+import type { AppModule } from './module.js';
+import { createSystemModule } from './system-module.js';
+import type { Platform } from './platform.js';
+
+export interface ModuleSet {
+  readonly modules: AppModule[];
+  /** Authentication guards for /api/me and /api/admin. Supplied by the identity module. */
+  readonly guards: { landlord: RequestHandler; admin: RequestHandler } | undefined;
+  /** Public APIs of modules that scripts need. */
+  readonly apis:
+    | { identity: IdentityApi; locations: LocationsApi; landlords: LandlordsApi; media: MediaApi }
+    | undefined;
+}
+
+/**
+ * The ordered list of business modules, built after the modules each one may call
+ * (Architecture 3.3, Section 4). Phase 5: audit, notifications, identity.
+ * Later phases add locations, landlords, listings, media, verification, availability, moderation and analytics.
+ */
+export function createModules(platform: Platform): ModuleSet {
+  const audit = createAuditModule(platform);
+  const notifications = createNotificationsModule(platform);
+  const locations = createLocationsModule(platform, { audit: audit.api });
+  const media = createMediaModule(platform);
+  const landlords = createLandlordsModule(platform, { audit: audit.api });
+  const verification = createVerificationModule(platform, {
+    audit: audit.api,
+    landlords: landlords.api,
+  });
+  const listings = createListingsModule(platform, {
+    audit: audit.api,
+    landlords: landlords.api,
+    locations: locations.api,
+    media: media.api,
+    documents: { hasSubmitted: (userId) => verification.api.hasSubmittedDocuments(userId) },
+  });
+  const analytics = createAnalyticsModule(platform, { listings: listings.api });
+  const moderation = createModerationModule(platform, {
+    audit: audit.api,
+    listings: listings.api,
+  });
+  const availability = createAvailabilityModule(platform, { listings: listings.api });
+  const identity = createIdentityModule(platform, {
+    audit: audit.api,
+    notifications: notifications.api,
+    landlords: landlords.api,
+  });
+
+  return {
+    modules: [
+      audit.module,
+      notifications.module,
+      locations.module,
+      media.module,
+      landlords.module,
+      verification.module,
+      listings.module,
+      analytics.module,
+      moderation.module,
+      availability.module,
+      identity.module,
+      createSystemModule(platform, { notifications: notifications.api }),
+    ],
+    guards: identity.api.guards,
+    apis: {
+      identity: identity.api,
+      locations: locations.api,
+      landlords: landlords.api,
+      media: media.api,
+    },
+  };
+}

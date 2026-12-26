@@ -1,0 +1,193 @@
+import { createTestLandlord, type TestLandlordInput } from './application/test-accounts.js';
+import type { RequestHandler } from 'express';
+import type { AppModule } from '../../app/module.js';
+import type { Platform } from '../../app/platform.js';
+import type { AuditApi } from '../audit/index.js';
+import type { LandlordsApi } from '../landlords/index.js';
+import type { NotificationsApi } from '../notifications/index.js';
+import { createAdmin, type CreateAdminInput } from './application/admin-auth.js';
+import type { IdentityDeps } from './application/deps.js';
+import { registerContactAdminRoutes } from './api/contact-admin.routes.js';
+import { createContactAdminService } from './application/contact-admin-service.js';
+import {
+  CONTACT_ADMIN_COLLECTION,
+  createContactAdminRepository,
+} from './infra/contact-admin-repository.js';
+import { registerAdminSearchRoutes } from './api/admin-search.routes.js';
+import { requireAdmin, requireLandlord } from './api/guards.js';
+import { registerAccountAdminRoutes } from './api/account-admin.routes.js';
+import { createAccountAdminService } from './application/account-admin.js';
+import {
+  emailListingDecision,
+  emailListingModerated,
+  emailRoomFlagged,
+} from './application/listing-emails.js';
+import {
+  registerAdminAuthRoutes,
+  registerAdminRoutes,
+  registerLandlordRoutes,
+  registerPublicRoutes,
+} from './api/routes.js';
+import { createSessionRepository, SESSIONS_COLLECTION } from './infra/session-repository.js';
+import { createThrottleRepository, THROTTLES_COLLECTION } from './infra/throttle-repository.js';
+import {
+  createTokenRepository,
+  EMAIL_VERIFICATION_COLLECTION,
+  PASSWORD_RESET_COLLECTION,
+} from './infra/token-repository.js';
+import { createUserRepository, USERS_COLLECTION } from './infra/user-repository.js';
+
+/** Public API of the identity module (Architecture 3.3, Section 3.1). */
+export interface IdentityApi {
+  /** For staging only: see scripts/seed-staging.mjs. */
+  createTestLandlord(input: TestLandlordInput): Promise<{ userId: string } | null>;
+  /** Authentication guards for /api/me and /api/admin. */
+  readonly guards: { landlord: RequestHandler; admin: RequestHandler };
+  /** Creates an administrator. Used by the create-admin script. */
+  createAdmin(
+    input: CreateAdminInput,
+  ): Promise<{ userId: string; totpSecret: string; otpauthUri: string }>;
+  /** Recomputes the search indexes after a blind or name index key is replaced. */
+  reindex(): Promise<{ users: number; contactRequests: number }>;
+}
+
+const HOUR = 3_600_000;
+
+export function createIdentityModule(
+  platform: Platform,
+  modules: { audit: AuditApi; notifications: NotificationsApi; landlords: LandlordsApi },
+): { module: AppModule; api: IdentityApi } {
+  const getDb = () => platform.db.get();
+  const { crypto, config } = platform;
+
+  const users = createUserRepository({
+    getDb,
+    cipher: crypto.fieldCipher,
+    blindIndex: crypto.blindIndex,
+    nameIndex: crypto.nameTokens,
+  });
+  const contactAdmin = createContactAdminRepository({
+    getDb,
+    cipher: crypto.fieldCipher,
+    blindIndex: crypto.blindIndex,
+    nameIndex: crypto.nameTokens,
+  });
+  const sessions = createSessionRepository(getDb);
+  const verificationTokens = createTokenRepository(getDb, EMAIL_VERIFICATION_COLLECTION);
+  const resetTokens = createTokenRepository(getDb, PASSWORD_RESET_COLLECTION);
+  const throttles = createThrottleRepository(getDb);
+
+  // Limits per hour. Proposed values, tuned in Phase 10.
+  const hourly = (name: string, max: number) =>
+    platform.limiters.database(name, { windowMs: HOUR, max });
+  const deps: IdentityDeps = {
+    users,
+    sessions,
+    verificationTokens,
+    resetTokens,
+    throttles,
+    clock: platform.clock,
+    hasher: crypto.passwordHasher,
+    notifications: modules.notifications,
+    audit: modules.audit,
+    landlords: modules.landlords,
+    events: platform.events,
+    limiters: {
+      register: hourly('register:ip', 10),
+      forgotIp: hourly('forgot:ip', 10),
+      forgotAccount: hourly('forgot:account', 3),
+      resendIp: hourly('resend:ip', 10),
+      resendAccount: hourly('resend:account', 3),
+      adminSearch: platform.limiters.database('admin:search', { windowMs: 60_000, max: 30 }),
+    },
+    // Every emailed link opens the landlord dashboard.
+    adminAppUrl: config.adminAppUrl,
+    adminIdleMs: config.adminIdleMinutes * 60_000,
+    appUrl: config.landlordAppUrl,
+  };
+
+  const secureCookies =
+    config.nodeEnv === 'production' || (config.landlordAppUrl?.startsWith('https:') ?? false);
+  const routeContext = {
+    deps,
+    logger: platform.logger.child({ module: 'identity' }),
+    secureCookies,
+  };
+
+  const accountAdmin = createAccountAdminService(deps, {
+    contactAdmin,
+    destroyKey: (ownerId) => crypto.dataKeys.destroyUserKey(ownerId),
+  });
+
+  const module: AppModule = {
+    name: 'identity',
+    collections: [
+      USERS_COLLECTION,
+      SESSIONS_COLLECTION,
+      PASSWORD_RESET_COLLECTION,
+      EMAIL_VERIFICATION_COLLECTION,
+      THROTTLES_COLLECTION,
+      CONTACT_ADMIN_COLLECTION,
+    ],
+    registerIndexes: async (db) => {
+      await users.ensureIndexes(db);
+      await sessions.ensureIndexes(db);
+      await verificationTokens.ensureIndexes(db);
+      await resetTokens.ensureIndexes(db);
+      await throttles.ensureIndexes(db);
+      await contactAdmin.ensureIndexes(db);
+    },
+    registerRoutes: (routers) => {
+      registerPublicRoutes(routers.public, routeContext);
+      registerContactAdminRoutes(
+        routers.public,
+        createContactAdminService({
+          repository: contactAdmin,
+          now: () => platform.clock.now(),
+          limiters: {
+            ip: hourly('contact-admin:ip', 5),
+            mobile: platform.limiters.database('contact-admin:mobile', {
+              windowMs: 24 * HOUR,
+              max: 3,
+            }),
+          },
+        }),
+      );
+      registerLandlordRoutes(routers.landlord, routeContext);
+      registerAdminAuthRoutes(routers.adminAuth, routeContext);
+      registerAdminRoutes(routers.admin, routeContext);
+      registerAdminSearchRoutes(routers.admin, routeContext);
+      registerAccountAdminRoutes(routers.admin, accountAdmin);
+    },
+    registerSubscriptions: (bus) => {
+      bus.subscribe('LandlordDataDeleted', 'identity.onDeleted', (event) =>
+        accountAdmin.removeAccount(event.landlordUserId),
+      );
+      bus.subscribe(
+        'AvailabilityReminderDue',
+        'identity.emailReminder',
+        accountAdmin.emailReminder,
+      );
+      bus.subscribe('ListingReviewed', 'identity.emailListingDecision', (event) =>
+        emailListingDecision(deps, event),
+      );
+      bus.subscribe('ListingFlagThresholdReached', 'identity.emailRoomFlagged', (event) =>
+        emailRoomFlagged(deps, event),
+      );
+      bus.subscribe('ListingModerated', 'identity.emailListingModerated', (event) =>
+        emailListingModerated(deps, event),
+      );
+    },
+  };
+
+  const api: IdentityApi = {
+    guards: { landlord: requireLandlord(deps), admin: requireAdmin(deps) },
+    createAdmin: (input) => createAdmin(deps, input),
+    createTestLandlord: (input) => createTestLandlord(deps, input),
+    reindex: async () => ({
+      users: await users.reindex(),
+      contactRequests: await contactAdmin.reindex(),
+    }),
+  };
+  return { module, api };
+}
