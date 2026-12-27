@@ -399,6 +399,25 @@ describe('landlord status actions (FR-L2)', () => {
     expect(body<ListingDto>(await act(cookie, listingId, 'renew')).status).toBe('active');
   });
 
+  it('relists a rented room with a new expiry', async () => {
+    const { cookie } = await signedInLandlord(env.h);
+    const { listingId } = await readyListing(env, cookie);
+    await setStatusDirectly(env.h, listingId, 'rented');
+    const relisted = body<ListingDto>(await act(cookie, listingId, 'relist'));
+    expect(relisted.status).toBe('active');
+    expect(new Date(relisted.expiresAt ?? '').getTime()).toBe(
+      env.h.clock.now().getTime() + 14 * 86_400_000,
+    );
+  });
+
+  it('reviews a relisted room that changed while rented (D-09)', async () => {
+    const { cookie } = await signedInLandlord(env.h);
+    const { listingId } = await readyListing(env, cookie);
+    await setStatusDirectly(env.h, listingId, 'rented', { reviewOnRelist: true });
+    expect(body<ListingDto>(await act(cookie, listingId, 'relist')).status).toBe('pending_review');
+    expect((await listingDoc(env.h, listingId))?.['reviewOnRelist']).toBeUndefined();
+  });
+
   it('leaves rented and suspended listings alone', async () => {
     const { cookie } = await signedInLandlord(env.h);
     const { listingId } = await readyListing(env, cookie);

@@ -26,6 +26,7 @@ describe('listing status machine (SDD 6.2)', () => {
     ['active', 'renew', 'active'],
     ['paused', 'renew', 'active'],
     ['expired', 'renew', 'active'],
+    ['rented', 'relist', 'active'],
     ['paused', 'resume', 'active'],
     // additions flagged in the design notes
     ['rejected', 'submit', 'pending_review'],

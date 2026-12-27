@@ -65,6 +65,8 @@ interface ListingDoc {
   landlordSuspended?: boolean;
   /** The administrator's reason for a rejection or change request (FR-L5). */
   reviewNote?: string;
+  /** Numbers or property details changed while rented, so relisting goes to review. */
+  reviewOnRelist?: boolean;
   submittedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -101,6 +103,7 @@ export interface ListingRecord {
   publishedAt: Date | null;
   shareImageKey: string | null;
   reviewNote: string | null;
+  reviewOnRelist: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -145,7 +148,7 @@ export interface StatusChange {
     publishedAt?: Date;
     lastConfirmedAvailableAt?: Date;
   };
-  unset?: Array<'reviewNote' | 'expiresAt'>;
+  unset?: Array<'reviewNote' | 'expiresAt' | 'reviewOnRelist'>;
 }
 
 /** A listing that went back to review, with the status it had before. */
@@ -334,6 +337,7 @@ export function createListingRepository(deps: {
     publishedAt: doc.publishedAt ?? null,
     shareImageKey: doc.shareImageKey ?? null,
     reviewNote: doc.reviewNote ?? null,
+    reviewOnRelist: doc.reviewOnRelist ?? false,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   });
@@ -756,6 +760,7 @@ export function createListingRepository(deps: {
               contact: encrypted,
               updatedAt: now,
               ...(live ? { status: 'pending_review' as const } : {}),
+              ...(doc.status === 'rented' ? { reviewOnRelist: true } : {}),
             },
           },
           { returnDocument: 'after' },
@@ -768,6 +773,15 @@ export function createListingRepository(deps: {
 
     returnToReviewForProperty: async (landlordUserId, propertyId, now) => {
       const returned: ReturnedToReview[] = [];
+      await listings().updateMany(
+        {
+          landlordUserId,
+          propertyId: new ObjectId(propertyId),
+          deletedAt: { $exists: false },
+          status: 'rented',
+        },
+        { $set: { reviewOnRelist: true, updatedAt: now } },
+      );
       const filter = {
         landlordUserId,
         propertyId: new ObjectId(propertyId),

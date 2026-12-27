@@ -3,7 +3,7 @@ import type { ListingStatus } from '../../../shared/index.js';
 /**
  * The listing life cycle (SDD 6.2). Every change of status goes through this table.
  *
- * Landlord actions: submit, pause, resume, markRented, renew.
+ * Landlord actions: submit, pause, resume, markRented, renew, relist.
  * Administrator actions: approve, reject, requestChanges, suspend, clearFlag.
  * System actions: expire (scheduled job), flag (reports reach the threshold), returnToReview (edit rule, D-09).
  *
@@ -25,6 +25,7 @@ export type ListingAction =
   | 'clearFlag'
   | 'suspend'
   | 'renew'
+  | 'relist'
   | 'returnToReview'
   | 'reopen';
 
@@ -42,6 +43,8 @@ const TRANSITIONS: Record<ListingAction, Partial<Record<ListingStatus, ListingSt
   suspend: { active: 'suspended', flagged: 'suspended' },
   // From active this is "still available": the landlord confirms from the dashboard (FR-L7).
   renew: { active: 'active', paused: 'active', expired: 'active' },
+  // The room is free again. The service sends it to review instead if it changed while rented.
+  relist: { rented: 'active' },
   returnToReview: {
     active: 'pending_review',
     flagged: 'pending_review',
@@ -57,7 +60,7 @@ export function nextStatus(from: ListingStatus, action: ListingAction): ListingS
   return TRANSITIONS[action][from] ?? null;
 }
 
-/** Statuses the landlord may still edit. A rented listing is finished, and a suspended one is under administrator control. */
+/** Statuses the landlord may still edit. A rented listing is edited after it is relisted, and a suspended one is under administrator control. */
 export const EDITABLE_STATUSES: readonly ListingStatus[] = [
   'draft',
   'pending_review',

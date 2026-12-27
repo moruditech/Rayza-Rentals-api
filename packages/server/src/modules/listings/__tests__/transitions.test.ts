@@ -33,6 +33,7 @@ const ALLOWED: Array<[action: string, from: ListingStatus, to: ListingStatus]> =
   ['rented', 'flagged', 'rented'],
   ['renew', 'paused', 'active'],
   ['renew', 'expired', 'active'],
+  ['relist', 'rented', 'active'],
 ];
 
 const REFUSED: Array<[action: string, from: ListingStatus]> = [
@@ -41,6 +42,8 @@ const REFUSED: Array<[action: string, from: ListingStatus]> = [
   ['resume', 'expired'],
   ['rented', 'paused'],
   ['renew', 'rented'],
+  ['relist', 'active'],
+  ['relist', 'suspended'],
   ['renew', 'suspended'],
 ];
 

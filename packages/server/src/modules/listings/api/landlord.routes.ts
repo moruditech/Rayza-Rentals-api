@@ -57,6 +57,7 @@ const ACTION_PATHS: Record<string, LandlordListingAction> = {
   resume: 'resume',
   rented: 'markRented',
   renew: 'renew',
+  relist: 'relist',
 };
 
 /** /api/me/properties and /api/me/listings (FR-L2 to FR-L5, FR-L8). Mounted behind the landlord guard. */

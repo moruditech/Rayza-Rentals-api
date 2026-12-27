@@ -52,7 +52,7 @@ export interface ListingPatch {
   availableFrom?: string | null | undefined;
 }
 
-export type LandlordListingAction = 'pause' | 'resume' | 'markRented' | 'renew';
+export type LandlordListingAction = 'pause' | 'resume' | 'markRented' | 'renew' | 'relist';
 
 export interface ListingsService {
   list(userId: string): Promise<ListingDto[]>;
@@ -434,16 +434,22 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       ) {
         throw new AppError('CONFLICT', { message: 'This listing has expired. Renew it instead.' });
       }
-      const change: StatusChange =
-        action === 'renew'
+      const fresh = {
+        expiresAt: new Date(now.getTime() + deps.listingExpiryDays * DAY_MS),
+        lastConfirmedAvailableAt: now,
+      };
+      let change: StatusChange = { status: to };
+      if (action === 'renew') change = { status: to, set: fresh };
+      // Numbers or property details that changed while the room was rented are reviewed first (D-09).
+      if (action === 'relist') {
+        change = record.reviewOnRelist
           ? {
-              status: to,
-              set: {
-                expiresAt: new Date(now.getTime() + deps.listingExpiryDays * DAY_MS),
-                lastConfirmedAvailableAt: now,
-              },
+              status: 'pending_review',
+              set: { submittedAt: now },
+              unset: ['reviewNote', 'reviewOnRelist'],
             }
-          : { status: to };
+          : { status: to, set: fresh };
+      }
       const saved = await listings.save(userId, id, [record.status], {}, change, now);
       if (saved === null)
         throw new AppError('CONFLICT', { message: 'This listing changed. Reload and try again.' });
@@ -481,6 +487,7 @@ const AUDIT_ACTIONS: Record<LandlordListingAction, string> = {
   resume: 'listing.resumed',
   markRented: 'listing.marked_rented',
   renew: 'listing.renewed',
+  relist: 'listing.relisted',
 };
 
 const ACTION_WORDS: Record<LandlordListingAction, string> = {
@@ -488,6 +495,7 @@ const ACTION_WORDS: Record<LandlordListingAction, string> = {
   resume: 'resumed',
   markRented: 'marked as rented',
   renew: 'renewed',
+  relist: 'relisted',
 };
 
 const STATUS_WORDS: Record<ListingStatus, string> = {

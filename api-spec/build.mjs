@@ -488,6 +488,7 @@ for (const [path, label] of [
   ['resume', 'Resume'],
   ['rented', 'Mark as rented'],
   ['renew', 'Renew'],
+  ['relist', 'List a rented room again. Goes to review if numbers or property details changed'],
 ])
   op('post', `/api/me/listings/{id}/${path}`, label, { auth: L, response: ref('Listing') });
 op('get', '/api/me/stats', 'Views and contacts per listing', {
