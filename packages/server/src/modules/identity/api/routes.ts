@@ -2,24 +2,33 @@ import type { Response, Router } from 'express';
 import {
   adminLoginSchema,
   changePasswordSchema,
+  codeSchema,
+  passwordOnlySchema,
+  resendCodeSchema,
   deleteOwnAccountSchema,
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
   resendVerificationSchema,
   resetPasswordSchema,
-  totpCodeSchema,
   updateAccountSchema,
   verifyEmailSchema,
 } from '../../../shared/index.js';
 import type { Logger } from '../../../platform/logging/index.js';
 import { getAccount, updateAccount } from '../application/account.js';
-import { adminLogin, adminVerifyTotp } from '../application/admin-auth.js';
+import { adminLogin, adminLoginWithCode } from '../application/admin-auth.js';
+import {
+  confirmTwoStep,
+  disableTwoStep,
+  resendChallenge,
+  resendEnableCode,
+  startTwoStep,
+} from '../application/two-step.js';
 import type { IdentityDeps } from '../application/deps.js';
 import { changePassword } from '../application/self-service.js';
 import { resendVerification, verifyEmail } from '../application/email-verification.js';
 import { ThrottledError } from '../application/errors.js';
-import { login, logout } from '../application/login.js';
+import { login, loginWithCode, logout } from '../application/login.js';
 import { requestPasswordReset, resetPassword } from '../application/password-reset.js';
 import { register } from '../application/register.js';
 import { endSession } from '../application/session-service.js';
@@ -78,8 +87,25 @@ export function registerPublicRoutes(router: Router, context: RouteContext): voi
   router.post('/auth/login', async (req, res) => {
     const input = loginSchema.parse(req.body ?? {});
     const session = await withRetryAfter(res, () => login(deps, input, req.clientIp));
+    if (session.twoStep) {
+      res.json({ twoStep: true, challenge: session.challenge });
+      return;
+    }
     setSessionCookie(res, session, secureCookies, deps.clock.now().getTime(), 'landlord');
     res.json(await getAccount(deps, session.userId, 'landlord'));
+  });
+
+  router.post('/auth/login/code', async (req, res) => {
+    const input = codeSchema.parse(req.body ?? {});
+    const session = await withRetryAfter(res, () => loginWithCode(deps, input));
+    setSessionCookie(res, session, secureCookies, deps.clock.now().getTime(), 'landlord');
+    res.json(await getAccount(deps, session.userId, 'landlord'));
+  });
+
+  router.post('/auth/login/resend', async (req, res) => {
+    const { challenge } = resendCodeSchema.parse(req.body ?? {});
+    await withRetryAfter(res, () => resendChallenge(deps, challenge, 'login'));
+    res.json({ status: 'sent' });
   });
 
   router.post('/auth/logout', sessionLoader, async (req, res) => {
@@ -102,9 +128,44 @@ export function registerPublicRoutes(router: Router, context: RouteContext): voi
   });
 }
 
+/** Turning the emailed code on and off, for whoever is signed in. */
+function registerTwoStepRoutes(router: Router, base: string, context: RouteContext): void {
+  const { deps } = context;
+
+  router.post(`${base}/start`, async (req, res) => {
+    const auth = requireAuth(req);
+    const { password } = passwordOnlySchema.parse(req.body ?? {});
+    const challenge = await withRetryAfter(res, () => startTwoStep(deps, auth, password));
+    res.json({ challenge });
+  });
+
+  router.post(`${base}/confirm`, async (req, res) => {
+    const auth = requireAuth(req);
+    const input = codeSchema.parse(req.body ?? {});
+    await withRetryAfter(res, () => confirmTwoStep(deps, auth, input));
+    res.json(await getAccount(deps, auth.userId, auth.role));
+  });
+
+  router.post(`${base}/resend`, async (req, res) => {
+    const auth = requireAuth(req);
+    const { challenge } = resendCodeSchema.parse(req.body ?? {});
+    await withRetryAfter(res, () => resendEnableCode(deps, auth, challenge));
+    res.json({ status: 'sent' });
+  });
+
+  router.post(`${base}/disable`, async (req, res) => {
+    const auth = requireAuth(req);
+    const { password } = passwordOnlySchema.parse(req.body ?? {});
+    await withRetryAfter(res, () => disableTwoStep(deps, auth, password));
+    res.json(await getAccount(deps, auth.userId, auth.role));
+  });
+}
+
 /** /api/me: the signed-in landlord (FR-L1). Mounted behind requireLandlord. */
 export function registerLandlordRoutes(router: Router, context: RouteContext): void {
   const { deps } = context;
+
+  registerTwoStepRoutes(router, '/two-step', context);
 
   router.get('/', async (req, res) => {
     const auth = requireAuth(req);
@@ -143,17 +204,26 @@ export function registerAdminAuthRoutes(router: Router, context: RouteContext): 
 
   router.post('/login', async (req, res) => {
     const input = adminLoginSchema.parse(req.body ?? {});
-    const session = await withRetryAfter(res, () => adminLogin(deps, input, req.clientIp));
-    setSessionCookie(res, session, secureCookies, deps.clock.now().getTime(), 'admin');
-    res.json({ mfaRequired: true });
+    const result = await withRetryAfter(res, () => adminLogin(deps, input, req.clientIp));
+    if (result.twoStep) {
+      res.json({ twoStep: true, challenge: result.challenge });
+      return;
+    }
+    setSessionCookie(res, result, secureCookies, deps.clock.now().getTime(), 'admin');
+    res.json({ twoStep: false });
   });
 
-  router.post('/totp', sessionLoader, async (req, res) => {
-    const auth = requireAuth(req);
-    const { code } = totpCodeSchema.parse(req.body ?? {});
-    const session = await withRetryAfter(res, () => adminVerifyTotp(deps, auth, code));
+  router.post('/login/code', async (req, res) => {
+    const input = codeSchema.parse(req.body ?? {});
+    const session = await withRetryAfter(res, () => adminLoginWithCode(deps, input));
     setSessionCookie(res, session, secureCookies, deps.clock.now().getTime(), 'admin');
     res.json({ status: 'signed_in' });
+  });
+
+  router.post('/login/resend', async (req, res) => {
+    const { challenge } = resendCodeSchema.parse(req.body ?? {});
+    await withRetryAfter(res, () => resendChallenge(deps, challenge, 'login'));
+    res.json({ status: 'sent' });
   });
 
   router.post('/logout', sessionLoader, async (req, res) => {
@@ -165,6 +235,8 @@ export function registerAdminAuthRoutes(router: Router, context: RouteContext): 
 
 /** /api/admin/me: the signed-in administrator. Mounted behind requireAdmin. */
 export function registerAdminRoutes(router: Router, context: RouteContext): void {
+  registerTwoStepRoutes(router, '/security/two-step', context);
+
   router.get('/me', async (req, res) => {
     const auth = requireAuth(req);
     res.json(await getAccount(context.deps, auth.userId, auth.role));

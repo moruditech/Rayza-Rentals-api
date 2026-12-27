@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { generate } from 'otplib';
 import {
   newLandlord,
   registerVerified,
@@ -15,7 +14,7 @@ let adminCookie: string;
 beforeAll(async () => {
   h = await startHarness();
   const identity = h.running.composition.apis?.identity;
-  const admin = await identity?.createAdmin({
+  await identity?.createAdmin({
     fullName: 'Locations Admin',
     email: 'locations.admin@example.com',
     password: STRONG_PASSWORD,
@@ -24,13 +23,7 @@ beforeAll(async () => {
     email: 'locations.admin@example.com',
     password: STRONG_PASSWORD,
   });
-  const pending = String(first.headers['set-cookie']).split(';')[0] ?? '';
-  const code = await generate({
-    secret: admin?.totpSecret ?? '',
-    epoch: Math.floor(h.clock.now().getTime() / 1000),
-  });
-  const second = await h.post('/api/admin/auth/totp', { code }, { cookie: pending });
-  adminCookie = String(second.headers['set-cookie']).split(';')[0] ?? '';
+  adminCookie = String(first.headers['set-cookie']).split(';')[0] ?? '';
 });
 afterAll(async () => {
   await h.stop();

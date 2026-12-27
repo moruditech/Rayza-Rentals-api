@@ -57,11 +57,12 @@ function setup(
   });
   const logs = captureLogs();
   const appUrl = options.appUrl === undefined ? APP_URL : options.appUrl;
-  const api = createNotificationsService({ repository, clock: env.clock, appUrl });
   const fake = fakeProvider();
+  const provider = options.provider ?? fake.provider;
+  const api = createNotificationsService({ repository, clock: env.clock, appUrl, provider });
   const deps: SendOutboxDeps = {
     repository,
-    provider: options.provider ?? fake.provider,
+    provider,
     clock: env.clock,
     logger: createLogger({ level: 'debug', write: logs.write }),
     dailyCap: options.dailyCap ?? 200,

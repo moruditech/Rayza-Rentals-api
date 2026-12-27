@@ -103,12 +103,8 @@ while (db.status() !== 'ready') {
 try {
   // The unique indexes must exist before the first account is written.
   for (const module of modules) await module.registerIndexes(db.get());
-  const created = await apis.identity.createAdmin({ fullName, email, mobile, password });
-  console.log('\nAdministrator created.');
-  console.log('\nAdd this to an authenticator app now. It is shown only once.');
-  console.log(`  Secret:  ${created.totpSecret}`);
-  console.log(`  Link:    ${created.otpauthUri}`);
-  console.log('\nSign in at /admin with the email and password, then the 6-digit code.');
+  await apis.identity.createAdmin({ fullName, email, mobile, password });
+  console.log('\nAdministrator created. Sign in with the email and password.');
 } catch (error) {
   console.error(
     error?.fields

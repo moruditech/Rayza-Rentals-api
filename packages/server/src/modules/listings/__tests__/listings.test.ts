@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { generate } from 'otplib';
 import type { ListingDto } from '../../../shared/index.js';
 import { STRONG_PASSWORD } from '../../../test-support/app-harness.js';
 import {
@@ -142,7 +141,7 @@ describe('creating and saving a draft (FR-L2, FR-L3)', () => {
     expect((await env.h.get('/api/me/listings')).status).toBe(401);
     expect((await env.h.post('/api/me/properties', {})).status).toBe(401);
     const identity = env.h.running.composition.apis?.identity;
-    const admin = await identity?.createAdmin({
+    await identity?.createAdmin({
       fullName: 'Listing Admin',
       email: 'listing.admin@example.com',
       password: STRONG_PASSWORD,
@@ -151,13 +150,7 @@ describe('creating and saving a draft (FR-L2, FR-L3)', () => {
       email: 'listing.admin@example.com',
       password: STRONG_PASSWORD,
     });
-    const pending = String(first.headers['set-cookie']).split(';')[0] ?? '';
-    const code = await generate({
-      secret: admin?.totpSecret ?? '',
-      epoch: Math.floor(env.h.clock.now().getTime() / 1000),
-    });
-    const second = await env.h.post('/api/admin/auth/totp', { code }, { cookie: pending });
-    const adminCookie = String(second.headers['set-cookie']).split(';')[0] ?? '';
+    const adminCookie = String(first.headers['set-cookie']).split(';')[0] ?? '';
     expect((await env.h.get('/api/me/listings', { cookie: adminCookie })).status).toBe(403);
   });
 });

@@ -5,6 +5,8 @@
  */
 
 export interface TemplateDataMap {
+  /** The code for two-step sign-in. */
+  login_code: { code: string; minutes: string };
   /** Link to confirm a new account's email address (FR-L1). */
   email_verification: { token: string };
   /** Link to set a new password (FR-L10). */
@@ -89,7 +91,49 @@ function layout(options: {
   return { text, html };
 }
 
+/** A message that shows a code and has no link. */
+function codeLayout(options: {
+  name: string | undefined;
+  intro: string;
+  code: string;
+  outro: string;
+}): { text: string; html: string } {
+  const greeting = options.name === undefined ? 'Hello,' : `Hello ${options.name},`;
+  const text = [
+    greeting,
+    '',
+    options.intro,
+    '',
+    options.code,
+    '',
+    options.outro,
+    '',
+    'Rayza Rentals',
+  ].join('\n');
+  const html = [
+    `<p>${escapeHtml(greeting)}</p>`,
+    `<p>${escapeHtml(options.intro)}</p>`,
+    `<p style="font-size:32px;font-weight:bold;letter-spacing:6px">${escapeHtml(options.code)}</p>`,
+    `<p>${escapeHtml(options.outro)}</p>`,
+    '<p>Rayza Rentals</p>',
+  ].join('\n');
+  return { text, html };
+}
+
 const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
+  login_code: {
+    priority: 1,
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'Your Rayza Rentals code',
+      ...codeLayout({
+        name: recipientName,
+        intro: `Your code expires in ${data.minutes} minutes.`,
+        code: data.code,
+        outro: 'If you did not ask for it, someone may know your password.',
+      }),
+    }),
+  },
   email_verification: {
     priority: 1,
     needsLink: true,

@@ -5,7 +5,7 @@
 //   npm run seed -w @rayza/server
 //   ALLOW_TEST_ACCOUNTS=yes TEST_PASSWORD='...' npm run seed-staging -w @rayza/server
 //
-// Creates two landlords and one administrator. The administrator's authenticator secret is printed once.
+// Creates two landlords and one administrator.
 import { passwordSchema } from '../dist/shared/index.js';
 import { connect } from './lib.mjs';
 
@@ -37,13 +37,12 @@ try {
     console.log(`${landlord.email}: ${made === null ? 'already exists' : 'created'}`);
   }
   try {
-    const admin = await apis.identity.createAdmin({
+    await apis.identity.createAdmin({
       fullName: 'Test Administrator',
       email: 'admin@example.com',
       password: password.data,
     });
-    console.log('admin@example.com: created. Add this to an authenticator app now:');
-    console.log(`  ${admin.otpauthUri}`);
+    console.log('admin@example.com: created');
   } catch (error) {
     if (error?.code !== 'CONFLICT') throw error;
     console.log('admin@example.com: already exists');

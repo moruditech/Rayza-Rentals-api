@@ -5,6 +5,7 @@ import type { RateLimiter } from '../../../platform/rate-limit/index.js';
 import type { AuditApi } from '../../audit/index.js';
 import type { LandlordsApi } from '../../landlords/index.js';
 import type { NotificationsApi } from '../../notifications/index.js';
+import type { CodeRepository } from '../infra/code-repository.js';
 import type { SessionRepository } from '../infra/session-repository.js';
 import type { ThrottleRepository } from '../infra/throttle-repository.js';
 import type { TokenRepository } from '../infra/token-repository.js';
@@ -15,6 +16,7 @@ export interface IdentityDeps {
   sessions: SessionRepository;
   verificationTokens: TokenRepository;
   resetTokens: TokenRepository;
+  loginCodes: CodeRepository;
   throttles: ThrottleRepository;
   clock: Clock;
   hasher: PasswordHasher;
@@ -31,6 +33,8 @@ export interface IdentityDeps {
     forgotAccount: RateLimiter;
     resendIp: RateLimiter;
     resendAccount: RateLimiter;
+    /** Code emails per account. */
+    codeEmail: RateLimiter;
     /** Administrator searches per minute (Implementation Plan 8.5). */
     adminSearch: RateLimiter;
   };

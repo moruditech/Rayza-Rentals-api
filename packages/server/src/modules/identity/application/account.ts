@@ -9,8 +9,11 @@ export async function getAccount(
   userId: string,
   role: UserRole,
 ): Promise<AccountDto> {
-  const profile = await deps.users.loadProfile(userId);
-  return { id: userId, role, ...profile };
+  const [profile, user] = await Promise.all([
+    deps.users.loadProfile(userId),
+    deps.users.findById(userId),
+  ]);
+  return { id: userId, role, ...profile, twoStep: user?.twoStep === true };
 }
 
 export interface AccountUpdate {
@@ -51,7 +54,7 @@ export async function updateAccount(
     changes.whatsappNumber = whatsapp;
     fields.push('whatsappNumber');
   }
-  if (fields.length === 0) return { id: userId, role, ...before };
+  if (fields.length === 0) return getAccount(deps, userId, role);
 
   try {
     await deps.users.updateProfile(userId, changes, deps.clock.now());

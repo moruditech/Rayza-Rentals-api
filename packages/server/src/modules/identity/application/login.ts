@@ -4,6 +4,7 @@ import { parseIdentifier } from '../domain/identifier.js';
 import type { IdentityDeps } from './deps.js';
 import { findUserByIdentifier } from './email-verification.js';
 import { endSession, startSession, type StartedSession } from './session-service.js';
+import { sendChallenge, verifyChallenge } from './two-step.js';
 import {
   assertNotThrottled,
   clearAccountThrottle,
@@ -16,6 +17,10 @@ export interface LoginInput {
   keepSignedIn: boolean;
 }
 
+export type LoginResult =
+  | (StartedSession & { twoStep: false; userId: string })
+  | { twoStep: true; challenge: string };
+
 /**
  * Signs a landlord in with an email address or mobile number and a password (FR-L1, SDD 4.5).
  * A wrong identifier and a wrong password give the same answer in about the same time.
@@ -25,7 +30,7 @@ export async function login(
   deps: IdentityDeps,
   input: LoginInput,
   ip: string,
-): Promise<StartedSession & { userId: string }> {
+): Promise<LoginResult> {
   const user = await findUserByIdentifier(deps, input.identifier);
   // Accounts are throttled by ID once known; unknown identifiers by what was typed, so they are slowed the same way.
   const accountKey =
@@ -50,14 +55,35 @@ export async function login(
   if (deps.hasher.needsRehash(user.passwordHash)) {
     await deps.users.setPassword(user.id, await deps.hasher.hash(input.password), deps.clock.now());
   }
+  if (user.twoStep) {
+    const challenge = await sendChallenge(deps, user.id, 'login', input.keepSignedIn);
+    return { twoStep: true, challenge };
+  }
+  return { twoStep: false, ...(await landlordSession(deps, user.id, input.keepSignedIn)) };
+}
+
+async function landlordSession(
+  deps: IdentityDeps,
+  userId: string,
+  keepSignedIn: boolean,
+): Promise<StartedSession & { userId: string }> {
   const session = await startSession(deps, {
-    userId: user.id,
+    userId,
     role: 'landlord',
-    persistent: input.keepSignedIn,
+    persistent: keepSignedIn,
     mfaVerified: false,
-    lifetimeMs: input.keepSignedIn ? PERSISTENT_SESSION_MS : SESSION_MS,
+    lifetimeMs: keepSignedIn ? PERSISTENT_SESSION_MS : SESSION_MS,
   });
-  return { ...session, userId: user.id };
+  return { ...session, userId };
+}
+
+/** The second step, for a landlord who turned it on. */
+export async function loginWithCode(
+  deps: IdentityDeps,
+  input: { challenge: string; code: string },
+): Promise<StartedSession & { userId: string }> {
+  const { userId, persistent } = await verifyChallenge(deps, input, 'login', 'landlord');
+  return landlordSession(deps, userId, persistent);
 }
 
 export async function logout(deps: IdentityDeps, sessionId: string): Promise<void> {

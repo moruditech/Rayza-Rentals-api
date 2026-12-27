@@ -48,11 +48,19 @@ export const adminLoginSchema = z.object({
   password: z.string().min(1, 'Enter your password.').max(1024, 'Enter your password.'),
 });
 
-export const totpCodeSchema = z.object({
+/** A challenge stands for a sign-in, or a change, that is waiting for its emailed code. */
+export const codeSchema = z.object({
+  challenge: linkTokenSchema,
   code: z
     .string()
     .trim()
-    .regex(/^\d{6}$/, 'Enter the 6-digit code from your authenticator app.'),
+    .regex(/^\d{6}$/, 'Enter the 6-digit code.'),
+});
+
+export const resendCodeSchema = z.object({ challenge: linkTokenSchema });
+
+export const passwordOnlySchema = z.object({
+  password: z.string().min(1, 'Enter your password.').max(1024, 'Enter your password.'),
 });
 
 /** Fields a landlord can change themselves. The email address is changed only by an administrator (SDD 4.7). */
@@ -81,4 +89,6 @@ export interface AccountDto {
   email: string;
   mobile: string | null;
   whatsappNumber: string | null;
+  /** A code is emailed at sign-in. */
+  twoStep: boolean;
 }

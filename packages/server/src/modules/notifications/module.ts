@@ -20,6 +20,7 @@ export function createNotificationsModule(platform: Platform): {
     repository,
     clock: platform.clock,
     appUrl: platform.config.landlordAppUrl,
+    provider: platform.email,
   });
 
   const module: AppModule = {

@@ -77,6 +77,7 @@ export async function resetPassword(
 
   await deps.users.setPassword(consumedFor, passwordHash, deps.clock.now());
   await deps.sessions.deleteAllForUser(consumedFor);
+  await deps.loginCodes.deleteAllForUser(consumedFor);
   await deps.throttles.clear(`u:${consumedFor}`);
   await deps.audit.record({
     actor: { id: consumedFor, role: 'landlord' },

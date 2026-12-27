@@ -28,7 +28,8 @@ interface UserDoc {
   passwordHash: string;
   passwordChangedAt?: Date;
   emailVerifiedAt?: Date;
-  totp?: { secret: Buffer; lastTimeStep?: number };
+  /** The person turned on a code by email at sign-in. */
+  twoStep?: boolean;
   consents: { termsVersion: string; privacyVersion: string; acceptedAt: Date };
   /** Recovery email changes made by an administrator (FR-A8). */
   emailChanges?: Array<{ at: Date; adminId: string; method: string; reason: Buffer }>;
@@ -43,8 +44,7 @@ export interface UserRecord {
   status: UserStatus;
   passwordHash: string;
   emailVerifiedAt: Date | undefined;
-  hasTotp: boolean;
-  lastTotpTimeStep: number | undefined;
+  twoStep: boolean;
 }
 
 export interface UserProfile {
@@ -63,8 +63,6 @@ export interface NewUser {
   passwordHash: string;
   consents: { termsVersion: string; privacyVersion: string; acceptedAt: Date };
   emailVerified: boolean;
-  /** Admins only: the TOTP secret, base32. */
-  totpSecret?: string | undefined;
 }
 
 export interface ProfileChanges {
@@ -91,11 +89,10 @@ export interface UserRepository {
   searchByName(query: string): Promise<string[]>;
   /** Decrypts the personal fields. Fails if the user's data key was destroyed. */
   loadProfile(id: string): Promise<UserProfile>;
-  getTotpSecret(id: string): Promise<string>;
   markEmailVerified(id: string, now: Date): Promise<void>;
   setPassword(id: string, passwordHash: string, now: Date): Promise<void>;
   updateProfile(id: string, changes: ProfileChanges, now: Date): Promise<void>;
-  recordTotpStep(id: string, timeStep: number): Promise<void>;
+  setTwoStep(id: string, on: boolean, now: Date): Promise<void>;
   /** The account waits for the new address to be confirmed. */
   changeEmail(
     id: string,
@@ -144,8 +141,7 @@ export function createUserRepository(deps: Deps): UserRepository {
     status: doc.status,
     passwordHash: doc.passwordHash,
     emailVerifiedAt: doc.emailVerifiedAt,
-    hasTotp: doc.totp !== undefined,
-    lastTotpTimeStep: doc.totp?.lastTimeStep,
+    twoStep: doc.twoStep === true,
   });
 
   const findOneByIdx = async (
@@ -158,16 +154,13 @@ export function createUserRepository(deps: Deps): UserRepository {
   return {
     create: async (user, now) => {
       const id = new ObjectId(); // known before encrypting: part of the authenticated context
-      const [fullName, email, mobile, whatsapp, totpSecret] = await Promise.all([
+      const [fullName, email, mobile, whatsapp] = await Promise.all([
         encrypt(user.fullName, id, 'fullName'),
         encrypt(user.email, id, 'email'),
         user.mobile === undefined ? Promise.resolve(undefined) : encrypt(user.mobile, id, 'mobile'),
         user.whatsappNumber === undefined
           ? Promise.resolve(undefined)
           : encrypt(user.whatsappNumber, id, 'whatsappNumber'),
-        user.totpSecret === undefined
-          ? Promise.resolve(undefined)
-          : encrypt(user.totpSecret, id, 'totpSecret'),
       ]);
       const doc: UserDoc = {
         _id: id,
@@ -183,7 +176,6 @@ export function createUserRepository(deps: Deps): UserRepository {
         passwordHash: user.passwordHash,
         passwordChangedAt: now,
         ...(user.emailVerified ? { emailVerifiedAt: now } : {}),
-        ...(totpSecret === undefined ? {} : { totp: { secret: totpSecret } }),
         consents: user.consents,
         createdAt: now,
         updatedAt: now,
@@ -255,13 +247,6 @@ export function createUserRepository(deps: Deps): UserRepository {
       return { fullName, email, mobile, whatsappNumber };
     },
 
-    getTotpSecret: async (id) => {
-      const objectId = new ObjectId(id);
-      const doc = await users().findOne({ _id: objectId });
-      if (doc?.totp === undefined) throw new Error('User has no TOTP secret');
-      return deps.cipher.decryptString(doc.totp.secret, ctx('totpSecret', objectId));
-    },
-
     markEmailVerified: async (id, now) => {
       await users().updateOne(
         { _id: new ObjectId(id), status: { $ne: 'deleted' } },
@@ -308,11 +293,8 @@ export function createUserRepository(deps: Deps): UserRepository {
       }
     },
 
-    recordTotpStep: async (id, timeStep) => {
-      await users().updateOne(
-        { _id: new ObjectId(id) },
-        { $set: { 'totp.lastTimeStep': timeStep } },
-      );
+    setTwoStep: async (id, on, now) => {
+      await users().updateOne({ _id: new ObjectId(id) }, { $set: { twoStep: on, updatedAt: now } });
     },
 
     changeEmail: async (id, email, change, now) => {

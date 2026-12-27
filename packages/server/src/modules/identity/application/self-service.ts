@@ -47,6 +47,7 @@ export async function changePassword(
   const persistent = current?.persistent ?? false;
   await deps.users.setPassword(user.id, await deps.hasher.hash(input.password), deps.clock.now());
   await deps.sessions.deleteAllForUser(user.id);
+  await deps.loginCodes.deleteAllForUser(user.id);
   await deps.resetTokens.deleteAllForUser(user.id);
   await clearAccountThrottle(deps, accountKey);
   await deps.audit.record({

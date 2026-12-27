@@ -12,10 +12,12 @@ export const PERSISTENT_SESSION_MS = 30 * DAY;
 export const SESSION_MS = 12 * HOUR;
 /** Administrator sessions are never persistent. Proposed. */
 export const ADMIN_SESSION_MS = 8 * HOUR;
-/** Time allowed to enter the second factor after the password step. Proposed. */
-export const ADMIN_PENDING_MS = 5 * MINUTE;
-/** Wrong second-factor codes allowed before the administrator must sign in again. Proposed. */
-export const MAX_TOTP_ATTEMPTS = 5;
+/** Two-step sign-in: how long an emailed code works. */
+export const CODE_MINUTES = 10;
+export const CODE_MS = CODE_MINUTES * MINUTE;
+/** Wrong codes allowed before the person must sign in again. */
+export const MAX_CODE_ATTEMPTS = 5;
+export const CODE_RESEND_MS = MINUTE;
 
 /** Proposed. */
 export const EMAIL_VERIFICATION_TOKEN_MS = 24 * HOUR;

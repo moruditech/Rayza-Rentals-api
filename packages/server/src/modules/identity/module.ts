@@ -28,6 +28,7 @@ import {
   registerLandlordRoutes,
   registerPublicRoutes,
 } from './api/routes.js';
+import { createCodeRepository, LOGIN_CODES_COLLECTION } from './infra/code-repository.js';
 import { createSessionRepository, SESSIONS_COLLECTION } from './infra/session-repository.js';
 import { createThrottleRepository, THROTTLES_COLLECTION } from './infra/throttle-repository.js';
 import {
@@ -44,9 +45,7 @@ export interface IdentityApi {
   /** Authentication guards for /api/me and /api/admin. */
   readonly guards: { landlord: RequestHandler; admin: RequestHandler };
   /** Creates an administrator. Used by the create-admin script. */
-  createAdmin(
-    input: CreateAdminInput,
-  ): Promise<{ userId: string; totpSecret: string; otpauthUri: string }>;
+  createAdmin(input: CreateAdminInput): Promise<{ userId: string }>;
   /** Recomputes the search indexes after a blind or name index key is replaced. */
   reindex(): Promise<{ users: number; contactRequests: number }>;
 }
@@ -76,6 +75,7 @@ export function createIdentityModule(
   const verificationTokens = createTokenRepository(getDb, EMAIL_VERIFICATION_COLLECTION);
   const resetTokens = createTokenRepository(getDb, PASSWORD_RESET_COLLECTION);
   const throttles = createThrottleRepository(getDb);
+  const loginCodes = createCodeRepository(getDb);
 
   // Limits per hour. Proposed values, tuned in Phase 10.
   const hourly = (name: string, max: number) =>
@@ -85,6 +85,7 @@ export function createIdentityModule(
     sessions,
     verificationTokens,
     resetTokens,
+    loginCodes,
     throttles,
     clock: platform.clock,
     hasher: crypto.passwordHasher,
@@ -98,6 +99,7 @@ export function createIdentityModule(
       forgotAccount: hourly('forgot:account', 3),
       resendIp: hourly('resend:ip', 10),
       resendAccount: hourly('resend:account', 3),
+      codeEmail: hourly('code:account', 10),
       adminSearch: platform.limiters.database('admin:search', { windowMs: 60_000, max: 30 }),
     },
     // Every emailed link opens the landlord dashboard.
@@ -125,6 +127,7 @@ export function createIdentityModule(
       USERS_COLLECTION,
       SESSIONS_COLLECTION,
       PASSWORD_RESET_COLLECTION,
+      LOGIN_CODES_COLLECTION,
       EMAIL_VERIFICATION_COLLECTION,
       THROTTLES_COLLECTION,
       CONTACT_ADMIN_COLLECTION,
@@ -134,6 +137,7 @@ export function createIdentityModule(
       await sessions.ensureIndexes(db);
       await verificationTokens.ensureIndexes(db);
       await resetTokens.ensureIndexes(db);
+      await loginCodes.ensureIndexes(db);
       await throttles.ensureIndexes(db);
       await contactAdmin.ensureIndexes(db);
     },

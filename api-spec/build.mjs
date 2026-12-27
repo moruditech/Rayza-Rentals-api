@@ -156,6 +156,7 @@ const schemas = {
     email: str,
     mobile: nul(str),
     whatsappNumber: nul(str),
+    twoStep: bool,
   }),
   Property: obj({
     id: str,
@@ -393,8 +394,19 @@ op('post', '/api/auth/resend-verification', 'Send the confirmation again', {
 });
 op('post', '/api/auth/login', 'Landlord sign-in. Sets the rayza_sid cookie', {
   body: S.loginSchema,
-  response: ref('Account'),
+  // With two-step on, no cookie yet: the challenge goes to /api/auth/login/code with the emailed code.
+  response: { anyOf: [ref('Account'), obj({ twoStep: bool, challenge: str })] },
   limit: 'growing delays after failures',
+});
+op('post', '/api/auth/login/code', 'The emailed code. Sets the rayza_sid cookie', {
+  body: S.codeSchema,
+  response: ref('Account'),
+  limit: '5 wrong codes',
+});
+op('post', '/api/auth/login/resend', 'Email a new sign-in code', {
+  body: S.resendCodeSchema,
+  response: obj({ status: str }),
+  limit: 'once a minute, 10 emails an hour per account',
 });
 op('post', '/api/auth/logout', 'Landlord sign-out', { status: 204 });
 op('post', '/api/auth/forgot-password', 'Ask for a reset link', {
@@ -499,18 +511,53 @@ op('post', '/api/me/verifications/visit-request', 'Ask for a visit', {
   response: ref('Verification'),
 });
 
-op('post', '/api/admin/auth/login', 'Password step. Sets a pending rayza_admin_sid cookie', {
+op('post', '/api/admin/auth/login', 'Administrator sign-in', {
   body: S.adminLoginSchema,
-  response: obj({ mfaRequired: bool }),
+  // Sets the rayza_admin_sid cookie, unless two-step is on: then a challenge is returned instead.
+  response: { type: 'object', properties: { twoStep: bool, challenge: str }, required: ['twoStep'] },
   limit: 'growing delays after failures',
 });
 paths['/api/admin/auth/login'].post.parameters = [{ $ref: '#/components/parameters/RayzaRequest' }];
-op('post', '/api/admin/auth/totp', 'Six-digit code step', {
-  auth: A,
-  body: S.totpCodeSchema,
+op('post', '/api/admin/auth/login/code', 'The emailed code. Sets the rayza_admin_sid cookie', {
+  body: S.codeSchema,
   response: obj({ status: str }),
   limit: '5 wrong codes',
 });
+op('post', '/api/admin/auth/login/resend', 'Email a new sign-in code', {
+  body: S.resendCodeSchema,
+  response: obj({ status: str }),
+  limit: 'once a minute, 10 emails an hour per account',
+});
+for (const path of ['/api/admin/auth/login/code', '/api/admin/auth/login/resend']) {
+  paths[path].post.parameters = [{ $ref: '#/components/parameters/RayzaRequest' }];
+}
+for (const [base, auth, who] of [
+  ['/api/me/two-step', L, 'landlord'],
+  ['/api/admin/security/two-step', A, 'administrator'],
+]) {
+  op('post', `${base}/start`, `Turn on two-step (${who}): check the password, email a code`, {
+    auth,
+    body: S.passwordOnlySchema,
+    response: obj({ challenge: str }),
+  });
+  op('post', `${base}/confirm`, `Turn on two-step (${who}): enter the code`, {
+    auth,
+    body: S.codeSchema,
+    response: ref('Account'),
+    limit: '5 wrong codes',
+  });
+  op('post', `${base}/resend`, `Turn on two-step (${who}): email a new code`, {
+    auth,
+    body: S.resendCodeSchema,
+    response: obj({ status: str }),
+    limit: 'once a minute',
+  });
+  op('post', `${base}/disable`, `Turn off two-step (${who})`, {
+    auth,
+    body: S.passwordOnlySchema,
+    response: ref('Account'),
+  });
+}
 op('post', '/api/admin/auth/logout', 'Admin sign-out', { auth: A, status: 204 });
 op('get', '/api/admin/me', 'The signed-in administrator', { auth: A, response: ref('Account') });
 op('get', '/api/admin/stats', 'Counts and a 7-day series', {

@@ -16,7 +16,7 @@ export const ERROR_CATALOGUE = {
   INVALID_CREDENTIALS: { status: 401, message: 'Your sign-in details are not correct.' },
   INVALID_CODE: {
     status: 401,
-    message: 'That code is not correct. Check your authenticator app and try again.',
+    message: 'That code is not correct.',
   },
   EMAIL_NOT_VERIFIED: {
     status: 403,

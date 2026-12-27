@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { generate } from 'otplib';
 import { createPasswordHasher, ARGON2_OPTIONS } from '../password-hasher.js';
 import { generateToken, hashToken, tokenMatchesHash } from '../tokens.js';
-import { generateTotpSecret, totpUri, verifyTotp } from '../totp.js';
 import argon2 from 'argon2';
 
 describe('tokens', () => {
@@ -66,52 +64,5 @@ describe('password hasher (Argon2id)', () => {
   it('allows non-ASCII passwords and spaces', async () => {
     const password = 'Pässwörd with spaces #99 🏠';
     expect(await hasher.verify(await hasher.hash(password), password)).toBe(true);
-  });
-});
-
-describe('TOTP (admin second factor)', () => {
-  afterEach(() => vi.useRealTimers());
-
-  it('makes a base32 secret and an otpauth URI', () => {
-    const secret = generateTotpSecret();
-    expect(secret).toMatch(/^[A-Z2-7]+$/);
-    const uri = totpUri({ issuer: 'Rayza Rentals', label: 'admin@example.com', secret });
-    expect(uri.startsWith('otpauth://totp/')).toBe(true);
-    expect(uri).toContain(`secret=${secret}`);
-    expect(uri).toContain('issuer=Rayza%20Rentals');
-    expect(uri).not.toContain('period='); // 30 seconds is the authenticator default
-  });
-
-  it('accepts the current code and rejects a wrong or badly formed one', async () => {
-    const secret = generateTotpSecret();
-    const code = await generate({ secret });
-    const result = await verifyTotp(secret, code);
-    expect(result.valid).toBe(true);
-    expect(result.timeStep).toEqual(expect.any(Number));
-    expect((await verifyTotp(secret, code === '000000' ? '000001' : '000000')).valid).toBe(false);
-    expect((await verifyTotp(secret, 'abc')).valid).toBe(false);
-    expect((await verifyTotp(secret, '12345')).valid).toBe(false);
-  });
-
-  it('tolerates one step of clock drift but not more', async () => {
-    const secret = generateTotpSecret();
-    const now = Date.UTC(2026, 11, 10, 8, 0, 0);
-    const code = await generate({ secret, epoch: Math.floor(now / 1000) });
-    expect((await verifyTotp(secret, code, { epochMs: now + 30_000 })).valid).toBe(true);
-    expect((await verifyTotp(secret, code, { epochMs: now - 30_000 })).valid).toBe(true);
-    expect((await verifyTotp(secret, code, { epochMs: now + 120_000 })).valid).toBe(false);
-  });
-
-  it('refuses a code that was already used (replay protection)', async () => {
-    const secret = generateTotpSecret();
-    const now = Date.UTC(2026, 11, 10, 8, 0, 0);
-    const code = await generate({ secret, epoch: Math.floor(now / 1000) });
-    const first = await verifyTotp(secret, code, { epochMs: now });
-    expect(first.valid).toBe(true);
-    const replay = await verifyTotp(secret, code, {
-      epochMs: now,
-      afterTimeStep: first.timeStep ?? 0,
-    });
-    expect(replay.valid).toBe(false);
   });
 });

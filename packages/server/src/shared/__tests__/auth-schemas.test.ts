@@ -5,7 +5,7 @@ import {
   loginSchema,
   registerSchema,
   resetPasswordSchema,
-  totpCodeSchema,
+  codeSchema,
   updateAccountSchema,
 } from '../schemas/index.js';
 
@@ -82,10 +82,10 @@ describe('other auth inputs', () => {
     );
   });
 
-  it('TOTP code is exactly six digits', () => {
-    expect(totpCodeSchema.parse({ code: ' 123456 ' }).code).toBe('123456');
+  it('emailed code is exactly six digits', () => {
+    expect(codeSchema.parse({ challenge: 'a'.repeat(32), code: ' 123456 ' }).code).toBe('123456');
     for (const code of ['12345', '1234567', 'abcdef', '12 3456']) {
-      expect(totpCodeSchema.safeParse({ code }).success, code).toBe(false);
+      expect(codeSchema.safeParse({ challenge: 'a'.repeat(32), code }).success, code).toBe(false);
     }
   });
 

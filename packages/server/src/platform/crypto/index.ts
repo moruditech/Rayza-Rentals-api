@@ -40,7 +40,6 @@ export function createCrypto(deps: { config: AppConfig; clock: Clock; getDb: () 
 
 export { CryptoError, type CryptoErrorCode } from './errors.js';
 export { generateToken, hashToken, tokenMatchesHash, type GeneratedToken } from './tokens.js';
-export { generateTotpSecret, totpUri, verifyTotp, type TotpResult } from './totp.js';
 export { createPasswordHasher, ARGON2_OPTIONS, type PasswordHasher } from './password-hasher.js';
 export {
   createKeyProvider,
