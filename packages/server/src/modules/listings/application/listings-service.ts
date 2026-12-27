@@ -43,6 +43,7 @@ export interface ListingPatch {
   rentCents?: number | undefined;
   depositCents?: number | undefined;
   inclusions?: ListingFields['inclusions'] | undefined;
+  otherInclusions?: string[] | undefined;
   sharing?: ListingFields['sharing'] | undefined;
   occupants?: number | undefined;
   rules?: string[] | undefined;
@@ -216,6 +217,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
         rentCents: record.rentCents,
         depositCents: record.depositCents,
         inclusions: record.inclusions,
+        otherInclusions: record.otherInclusions,
         sharing: record.sharing,
         occupants: record.occupants,
         rules: record.rules,
@@ -354,6 +356,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
         rentCents: record.rentCents ?? undefined,
         depositCents: record.depositCents ?? undefined,
         inclusions: record.inclusions,
+        otherInclusions: record.otherInclusions,
         sharing: record.sharing ?? undefined,
         occupants: record.occupants ?? undefined,
         rules: record.rules,

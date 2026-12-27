@@ -116,6 +116,16 @@ const listingFields = z.object({
     .min(0, 'The deposit cannot be negative.')
     .max(MAX_DEPOSIT_CENTS, 'The deposit is too high. Check the amount.'),
   inclusions: z.array(z.enum(INCLUSIONS)).max(INCLUSIONS.length),
+  /** Anything else included in the rent, in the landlord's words. */
+  otherInclusions: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, 'Write the item, or remove it.')
+        .max(100, 'Use no more than 100 characters for an item.'),
+    )
+    .max(10, 'Add no more than 10 items.'),
   sharing: z.enum(SHARING_ARRANGEMENTS, { error: 'Say whether the room is shared.' }),
   occupants: z.number().int().min(1).max(20).optional(),
   /** One entry per house rule. */
@@ -145,6 +155,7 @@ export const listingUpdateSchema = listingFields
 /** What must be filled in before a listing is submitted for review. */
 export const listingCompleteSchema = listingFields.extend({
   inclusions: listingFields.shape.inclusions.default([]),
+  otherInclusions: listingFields.shape.otherInclusions.default([]),
   rules: listingFields.shape.rules.default([]),
   description: listingFields.shape.description.default(''),
   terms: listingFields.shape.terms.default({
@@ -179,6 +190,7 @@ export interface ListingDto {
   rentCents: number | null;
   depositCents: number | null;
   inclusions: Array<(typeof INCLUSIONS)[number]>;
+  otherInclusions: string[];
   sharing: (typeof SHARING_ARRANGEMENTS)[number] | null;
   occupants: number | null;
   rules: string[];

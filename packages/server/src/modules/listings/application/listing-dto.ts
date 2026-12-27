@@ -17,6 +17,7 @@ export function toListingDto(
     rentCents: record.rentCents,
     depositCents: record.depositCents,
     inclusions: record.inclusions,
+    otherInclusions: record.otherInclusions,
     sharing: record.sharing,
     occupants: record.occupants,
     rules: record.rules,

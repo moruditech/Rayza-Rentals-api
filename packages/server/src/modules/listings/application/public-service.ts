@@ -41,6 +41,8 @@ export function createPublicService(deps: {
       area: { name: record.areaName, townName: record.townName },
       terms: TERM_KEYS.filter((term) => record.terms[term]).slice(0, 3),
       inclusions: record.inclusions.slice(0, 3),
+      // A card shows three items in all.
+      otherInclusions: record.otherInclusions.slice(0, Math.max(0, 3 - record.inclusions.length)),
       tier: publicTier(record),
       lastConfirmedAvailableAt: record.lastConfirmedAvailableAt?.toISOString() ?? null,
       thumbUrl: cover === undefined ? null : url(cover.thumbKey),
@@ -62,6 +64,7 @@ export function createPublicService(deps: {
       terms: record.terms,
       depositCents: record.depositCents,
       inclusions: record.inclusions,
+      otherInclusions: record.otherInclusions,
       sharing: record.sharing,
       occupants: record.occupants,
       rules: record.rules,

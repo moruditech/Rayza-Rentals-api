@@ -71,6 +71,7 @@ export interface ListingCardDto {
   terms: Array<(typeof TERM_KEYS)[number]>;
   /** At most three of what the rent includes. The room page lists them all. */
   inclusions: string[];
+  otherInclusions: string[];
   tier: Exclude<VerificationTier, 'registered'>;
   lastConfirmedAvailableAt: string | null;
   thumbUrl: string | null;
@@ -103,6 +104,7 @@ export interface SitemapDto {
 export interface PublicListingDto extends Omit<ListingCardDto, 'terms'> {
   depositCents: number | null;
   inclusions: string[];
+  otherInclusions: string[];
   sharing: string | null;
   occupants: number | null;
   rules: string[];

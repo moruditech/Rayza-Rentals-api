@@ -38,6 +38,8 @@ interface ListingDoc {
   rentCents?: number;
   depositCents?: number;
   inclusions: Inclusion[];
+  /** Absent on rooms saved before it existed. */
+  otherInclusions?: string[];
   sharing?: SharingArrangement;
   occupants?: number;
   rules: string[];
@@ -83,6 +85,7 @@ export interface ListingRecord {
   rentCents: number | null;
   depositCents: number | null;
   inclusions: Inclusion[];
+  otherInclusions: string[];
   sharing: SharingArrangement | null;
   occupants: number | null;
   rules: string[];
@@ -124,6 +127,7 @@ export interface ListingFields {
   rentCents?: number;
   depositCents?: number;
   inclusions?: Inclusion[];
+  otherInclusions?: string[];
   sharing?: SharingArrangement;
   occupants?: number;
   rules?: string[];
@@ -314,6 +318,7 @@ export function createListingRepository(deps: {
     rentCents: doc.rentCents ?? null,
     depositCents: doc.depositCents ?? null,
     inclusions: doc.inclusions,
+    otherInclusions: doc.otherInclusions ?? [],
     sharing: doc.sharing ?? null,
     occupants: doc.occupants ?? null,
     // Rooms saved before rules became a list hold one piece of text.
@@ -358,6 +363,7 @@ export function createListingRepository(deps: {
       'rentCents',
       'depositCents',
       'inclusions',
+      'otherInclusions',
       'sharing',
       'occupants',
       'rules',
@@ -420,6 +426,7 @@ export function createListingRepository(deps: {
         townName: input.townName,
         status: 'draft',
         inclusions: [],
+        otherInclusions: [],
         rules: [],
         description: '',
         terms: {

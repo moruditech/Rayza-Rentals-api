@@ -66,7 +66,11 @@ describe('creating and saving a draft (FR-L2, FR-L3)', () => {
     const id = await createDraft(env.h, cookie, propertyId);
 
     await patch(cookie, id, { roomType: 'bachelor_flat', rentCents: 120_000 });
-    await patch(cookie, id, { inclusions: ['water', 'electricity'], sharing: 'private_room' });
+    await patch(cookie, id, {
+      inclusions: ['water', 'electricity'],
+      otherInclusions: ['Gym'],
+      sharing: 'private_room',
+    });
     const saved = body<ListingDto>(
       await patch(cookie, id, { terms: { noPayslipRequired: true }, rules: ['Quiet after 22:00'] }),
     );
@@ -75,6 +79,7 @@ describe('creating and saving a draft (FR-L2, FR-L3)', () => {
       rentCents: 120_000,
       inclusions: ['water', 'electricity'],
       sharing: 'private_room',
+      otherInclusions: ['Gym'],
       rules: ['Quiet after 22:00'],
       terms: {
         monthToMonth: false,
