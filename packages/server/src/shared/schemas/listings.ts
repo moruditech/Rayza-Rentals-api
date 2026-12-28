@@ -201,7 +201,12 @@ export interface ListingDto {
   expiresAt: string | null;
   /** Shown to the landlord after a rejection or a request for changes (FR-L5). */
   reviewNote: string | null;
+  /** Coming soon: when a rented room will be free. */
+  freeFrom: string | null;
   tier: VerificationTier;
   createdAt: string;
   updatedAt: string;
 }
+
+/** Coming soon (rented rooms). Null removes it. */
+export const comingSoonSchema = z.object({ freeFrom: z.iso.date().nullable() });

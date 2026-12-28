@@ -7,3 +7,4 @@ export * from './review.js';
 export * from './public.js';
 export * from './moderation.js';
 export * from './operations.js';
+export * from './rent.js';

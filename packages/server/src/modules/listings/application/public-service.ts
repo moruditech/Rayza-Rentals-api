@@ -45,6 +45,7 @@ export function createPublicService(deps: {
       otherInclusions: record.otherInclusions.slice(0, Math.max(0, 3 - record.inclusions.length)),
       tier: publicTier(record),
       lastConfirmedAvailableAt: record.lastConfirmedAvailableAt?.toISOString() ?? null,
+      freeFrom: record.status === 'rented' ? record.freeFrom : null,
       thumbUrl: cover === undefined ? null : url(cover.thumbKey),
       thumbWidth: cover === undefined ? null : Math.min(cover.width, 480),
       thumbHeight:
@@ -55,12 +56,16 @@ export function createPublicService(deps: {
   };
 
   async function detail(slug: string): Promise<PublicListingDto | null> {
-    const record = await deps.listings.findPublicBySlug(slug, deps.clock.now());
+    const open = await deps.listings.findPublicBySlug(slug, deps.clock.now());
+    const record = open ?? (await deps.listings.findRentedBySlug(slug));
     if (record === null) return null;
     const snapshot = await deps.listings.readSnapshot(record.id);
     const property = await deps.properties.findOwned(record.landlordUserId, record.propertyId);
     return {
       ...toCard(record),
+      // A past or unreviewed date is not shown.
+      freeFrom: open === null || record.status !== 'rented' ? null : record.freeFrom,
+      taken: open === null,
       terms: record.terms,
       depositCents: record.depositCents,
       inclusions: record.inclusions,
@@ -126,7 +131,28 @@ export function createPublicService(deps: {
     /** Resolves a public room for the analytics module, without decrypting anything. */
     resolve: async (slug: string) => {
       const record = await deps.listings.findPublicBySlug(slug, deps.clock.now());
+      return record === null
+        ? null
+        : {
+            id: record.id,
+            landlordUserId: record.landlordUserId,
+            comingSoon: record.status === 'rented',
+          };
+    },
+
+    /** A rented or coming soon room that people may wait for. */
+    resolveWaitable: async (slug: string) => {
+      const record = await deps.listings.findRentedBySlug(slug);
       return record === null ? null : { id: record.id, landlordUserId: record.landlordUserId };
+    },
+
+    /** What an email about a room needs, or null if the room is not live. */
+    liveRoom: async (id: string) => {
+      const record = await deps.listings.findById(id);
+      if (record === null || record.status !== 'active') return null;
+      const open = await deps.listings.findPublicBySlug(record.slug, deps.clock.now());
+      if (open === null || deps.appUrl === null) return null;
+      return { areaName: record.areaName, url: `${deps.appUrl}/rooms/${record.slug}` };
     },
 
     /**
@@ -144,9 +170,13 @@ export function createPublicService(deps: {
       if (number === null) return null;
       if (channel === 'call') return { listingId: record.id, url: `tel:${number}` };
       const link = deps.appUrl === null ? '' : ` ${deps.appUrl}/rooms/${record.slug}`;
+      const question =
+        record.status === 'rented' && record.freeFrom !== null
+          ? `It shows as free from ${record.freeFrom}. Can I view it?`
+          : 'Is it still available?';
       const text =
         `Hi, I saw your ${roomLabel(record.roomType)} in ${record.areaName} ` +
-        `for ${rand(record.rentCents ?? 0)} a month on Rayza Rentals. Is it still available?${link}`;
+        `for ${rand(record.rentCents ?? 0)} a month on Rayza Rentals. ${question}${link}`;
       return {
         listingId: record.id,
         url: `https://wa.me/${number.replace(/^\+/, '')}?text=${encodeURIComponent(text)}`,

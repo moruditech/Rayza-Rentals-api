@@ -42,6 +42,7 @@ const card = {
   otherInclusions: arr(str),
   tier: one(['documents_checked', 'visited']),
   lastConfirmedAvailableAt: nul(time),
+  freeFrom: nul(day),
   thumbUrl: nul(str),
   thumbWidth: nul(int),
   thumbHeight: nul(int),
@@ -67,6 +68,7 @@ const listing = {
   photos: arr(plus('PhotoSize', { id: str })),
   expiresAt: nul(time),
   reviewNote: nul(str),
+  freeFrom: nul(day),
   tier,
   createdAt: time,
   updatedAt: time,
@@ -86,6 +88,14 @@ const verification = {
 };
 
 const state = one(['ready', 'not_configured', 'failing']);
+
+const rentSummary = {
+  listingId: str,
+  state: one(['paid', 'part_paid', 'late', 'due']),
+  month: str,
+  dueDate: day,
+  balanceCents: int,
+};
 
 const schemas = {
   Error: obj({
@@ -133,6 +143,7 @@ const schemas = {
     }),
   }),
   PublicListing: obj({
+    taken: bool,
     ...card,
     terms,
     depositCents: nul(int),
@@ -179,6 +190,27 @@ const schemas = {
     whatsappNumber: nul(str),
     exactAddress: str,
     landlordChecked: bool,
+  }),
+  WaitingCounts: obj({ items: arr(obj({ listingId: str, count: int })) }),
+  RentSummaries: obj({ items: arr(obj(rentSummary)) }),
+  TenancyReply: obj({ tenancy: nul(ref('Tenancy')) }),
+  Tenancy: obj({
+    ...rentSummary,
+    name: str,
+    mobile: str,
+    rentCents: int,
+    dueDay: int,
+    moveInDate: day,
+    payments: arr(
+      obj({
+        id: str,
+        receiptNumber: str,
+        month: str,
+        amountCents: int,
+        paidOn: day,
+        method: one(S.PAYMENT_METHODS),
+      }),
+    ),
   }),
   ListingStats: obj({
     days: int,
@@ -491,6 +523,44 @@ for (const [path, label] of [
   ['relist', 'List a rented room again. Goes to review if numbers or property details changed'],
 ])
   op('post', `/api/me/listings/{id}/${path}`, label, { auth: L, response: ref('Listing') });
+op('post', '/api/me/listings/{id}/coming-soon', 'Set or remove Coming soon on a rented room', {
+  auth: L,
+  body: S.comingSoonSchema,
+  response: ref('Listing'),
+});
+op('post', '/api/listings/{slug}/waiting-list', 'Email me when this room is listed again', {
+  body: S.waitingJoinSchema,
+  status: 204,
+});
+op('post', '/api/waiting-list/unsubscribe', 'Leave a waiting list with the emailed link', {
+  body: z.object({ token: z.string() }),
+  status: 204,
+});
+op('get', '/api/me/waiting-list', 'How many are waiting for each room', {
+  auth: L,
+  response: ref('WaitingCounts'),
+});
+op('get', '/api/me/rent', 'Where each tenant stands', { auth: L, response: ref('RentSummaries') });
+op('get', '/api/me/rent/{listingId}', "One room's tenant and payments", {
+  auth: L,
+  response: ref('TenancyReply'),
+});
+op('post', '/api/me/rent/{listingId}', 'Add the tenant of a rented room', {
+  auth: L,
+  body: S.tenantCreateSchema,
+  status: 201,
+  response: ref('TenancyReply'),
+});
+op('post', '/api/me/rent/{listingId}/payments', 'Record a payment', {
+  auth: L,
+  body: S.paymentCreateSchema,
+  status: 201,
+  response: ref('TenancyReply'),
+});
+op('delete', '/api/me/rent/{listingId}', 'Moved out: delete the tenant and payments', {
+  auth: L,
+  status: 204,
+});
 op('get', '/api/me/stats', 'Views and contacts per listing', {
   auth: L,
   query: { days: { type: 'integer', minimum: 1, maximum: 90, default: 30 } },

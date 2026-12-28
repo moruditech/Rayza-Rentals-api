@@ -81,6 +81,8 @@ export function createModerationService(deps: ModerationDeps) {
 
     flagUnavailable: async (slug: string, ip: string): Promise<void> => {
       const room = await publicRoom(slug, deps.flagLimiter, ip);
+      // A coming soon room is rented already, so there is nothing to flag.
+      if (room.comingSoon === true) return;
       const now = deps.clock.now();
       await reports.add(
         {

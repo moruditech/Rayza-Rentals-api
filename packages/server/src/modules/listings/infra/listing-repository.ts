@@ -67,6 +67,8 @@ interface ListingDoc {
   reviewNote?: string;
   /** Numbers or property details changed while rented, so relisting goes to review. */
   reviewOnRelist?: boolean;
+  /** Coming soon: the date a rented room will be free, as YYYY-MM-DD. */
+  freeFrom?: string;
   submittedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -104,6 +106,7 @@ export interface ListingRecord {
   shareImageKey: string | null;
   reviewNote: string | null;
   reviewOnRelist: boolean;
+  freeFrom: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -148,7 +151,7 @@ export interface StatusChange {
     publishedAt?: Date;
     lastConfirmedAvailableAt?: Date;
   };
-  unset?: Array<'reviewNote' | 'expiresAt' | 'reviewOnRelist'>;
+  unset?: Array<'reviewNote' | 'expiresAt' | 'reviewOnRelist' | 'freeFrom'>;
 }
 
 /** A listing that went back to review, with the status it had before. */
@@ -213,6 +216,10 @@ export interface ListingRepository {
   /** Public rooms by ID, in the order given. A room that stopped being public is left out. */
   findPublicByIds(ids: readonly string[], now: Date): Promise<ListingRecord[]>;
   findPublicBySlug(slug: string, now: Date): Promise<ListingRecord | null>;
+  /** A rented room, whose page stays open for the waiting list. */
+  findRentedBySlug(slug: string): Promise<ListingRecord | null>;
+  /** False unless the room is the landlord's and rented. A null date removes Coming soon. */
+  setFreeFrom(landlordUserId: string, id: string, freeFrom: string | null, now: Date): Promise<ListingRecord | null>;
   /** Stores the share image key and returns the one it replaced, if any. */
   setShareImageKey(id: string, key: string): Promise<string | null>;
   idsOwnedBy(landlordUserId: string): Promise<string[]>;
@@ -284,13 +291,24 @@ export interface ListingRepository {
 /** Who may appear in public: checked landlords only (D-01). */
 const PUBLIC_TIERS: VerificationTier[] = ['documents_checked', 'visited'];
 
-/** The one definition of a room the public may see (D-01). */
-const publicFilter = (now: Date): Filter<ListingDoc> => ({
-  status: 'active',
+/** The date in South Africa, as YYYY-MM-DD. */
+const sastDate = (now: Date): string => new Date(now.getTime() + 2 * 3_600_000).toISOString().slice(0, 10);
+
+/** What is true of every room the public may see (D-01). */
+const shown = {
   tier: { $in: PUBLIC_TIERS },
-  expiresAt: { $gt: now },
   deletedAt: { $exists: false },
   landlordSuspended: { $ne: true },
+} satisfies Filter<ListingDoc>;
+
+/** Rooms a tenant can contact: live, or rented with a free-from date that has not passed. */
+const publicFilter = (now: Date): Filter<ListingDoc> => ({
+  ...shown,
+  $or: [
+    { status: 'active', expiresAt: { $gt: now } },
+    // Numbers or details that changed while rented are not public until they are reviewed.
+    { status: 'rented', freeFrom: { $gte: sastDate(now) }, reviewOnRelist: { $ne: true } },
+  ],
 });
 
 /** Live statuses that go back to review when a review field changes (D-09). */
@@ -338,6 +356,7 @@ export function createListingRepository(deps: {
     shareImageKey: doc.shareImageKey ?? null,
     reviewNote: doc.reviewNote ?? null,
     reviewOnRelist: doc.reviewOnRelist ?? false,
+    freeFrom: doc.freeFrom ?? null,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   });
@@ -624,6 +643,19 @@ export function createListingRepository(deps: {
       return doc === null ? null : toRecord(doc);
     },
 
+    findRentedBySlug: async (slug) => {
+      const doc = await listings().findOne({ slug, ...shown, status: 'rented' });
+      return doc === null ? null : toRecord(doc);
+    },
+
+    setFreeFrom: async (landlordUserId, id, freeFrom, now) => {
+      if (!ObjectId.isValid(id)) return null;
+      return updateOne(ownedFilter(landlordUserId, id, ['rented']), {
+        $set: { updatedAt: now, ...(freeFrom === null ? {} : { freeFrom }) },
+        ...(freeFrom === null ? { $unset: { freeFrom: '' as const } } : {}),
+      });
+    },
+
     setShareImageKey: async (id, key) => {
       const previous = await listings().findOneAndUpdate(
         { _id: new ObjectId(id) },
@@ -762,6 +794,8 @@ export function createListingRepository(deps: {
               ...(live ? { status: 'pending_review' as const } : {}),
               ...(doc.status === 'rented' ? { reviewOnRelist: true } : {}),
             },
+            // Coming soon would publish the new numbers before review.
+            ...(doc.status === 'rented' ? { $unset: { freeFrom: '' as const } } : {}),
           },
           { returnDocument: 'after' },
         );
@@ -780,7 +814,7 @@ export function createListingRepository(deps: {
           deletedAt: { $exists: false },
           status: 'rented',
         },
-        { $set: { reviewOnRelist: true, updatedAt: now } },
+        { $set: { reviewOnRelist: true, updatedAt: now }, $unset: { freeFrom: '' as const } },
       );
       const filter = {
         landlordUserId,

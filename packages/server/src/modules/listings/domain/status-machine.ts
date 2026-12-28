@@ -40,7 +40,8 @@ const TRANSITIONS: Record<ListingAction, Partial<Record<ListingStatus, ListingSt
   expire: { active: 'expired' },
   flag: { active: 'flagged' },
   clearFlag: { flagged: 'active' },
-  suspend: { active: 'suspended', flagged: 'suspended' },
+  // A coming soon room is public while rented, so it can be suspended too.
+  suspend: { active: 'suspended', flagged: 'suspended', rented: 'suspended' },
   // From active this is "still available": the landlord confirms from the dashboard (FR-L7).
   renew: { active: 'active', paused: 'active', expired: 'active' },
   // The room is free again. The service sends it to review instead if it changed while rented.

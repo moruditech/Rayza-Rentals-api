@@ -24,6 +24,8 @@ export interface TemplateDataMap {
   email_changed_notice: Record<string, never>;
   account_suspended: { reason: string };
   account_reinstated: Record<string, never>;
+  /** To people on a room's waiting list. Both addresses are on the tenant site. */
+  room_available: { areaName: string; url: string; unsubscribeUrl: string };
   /** To administrators: visitors say a room is taken (FR-S3). */
   admin_room_flagged: { areaName: string; flags: string; url: string };
 }
@@ -67,8 +69,10 @@ function layout(options: {
   buttonText: string;
   url: string;
   outro: string;
+  unsubscribeUrl?: string;
 }): { text: string; html: string } {
   const greeting = options.name === undefined ? 'Hello,' : `Hello ${options.name},`;
+  const stop = options.unsubscribeUrl;
   const text = [
     greeting,
     '',
@@ -78,6 +82,7 @@ function layout(options: {
     '',
     options.outro,
     '',
+    ...(stop === undefined ? [] : [`Unsubscribe: ${stop}`, '']),
     'Rayza Rentals',
   ].join('\n');
   const html = [
@@ -87,6 +92,7 @@ function layout(options: {
     `<p>If the button does not work, copy this address into your browser:<br>${escapeHtml(options.url)}</p>`,
     `<p>${escapeHtml(options.outro)}</p>`,
     '<p>Rayza Rentals</p>',
+    ...(stop === undefined ? [] : [`<p><a href="${escapeHtml(stop)}">Unsubscribe</a></p>`]),
   ].join('\n');
   return { text, html };
 }
@@ -220,6 +226,22 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
         buttonText: 'Answer now',
         url: link(appUrl, '/confirm-availability', data.token),
         outro: 'It takes one tap. You can also renew it on your dashboard.',
+      }),
+    }),
+  },
+  room_available: {
+    priority: 2,
+    // The links are to the tenant site, passed in the data.
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'A room you are waiting for is available',
+      ...layout({
+        name: recipientName,
+        intro: `The room in ${data.areaName} is listed again.`,
+        buttonText: 'See the room',
+        url: String(data.url),
+        outro: 'You get this because you asked us to email you.',
+        unsubscribeUrl: data.unsubscribeUrl,
       }),
     }),
   },

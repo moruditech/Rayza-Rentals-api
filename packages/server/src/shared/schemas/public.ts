@@ -74,6 +74,8 @@ export interface ListingCardDto {
   otherInclusions: string[];
   tier: Exclude<VerificationTier, 'registered'>;
   lastConfirmedAvailableAt: string | null;
+  /** Set on a rented room that is coming soon: the date it will be free. */
+  freeFrom: string | null;
   thumbUrl: string | null;
   thumbWidth: number | null;
   thumbHeight: number | null;
@@ -102,6 +104,8 @@ export interface SitemapDto {
 
 /** Public listing page (SDD 13.3). Decrypted display fields only. The numbers are never included (FR-S4). */
 export interface PublicListingDto extends Omit<ListingCardDto, 'terms'> {
+  /** Rented. The page stays open for the waiting list, and the landlord cannot be contacted. */
+  taken: boolean;
   depositCents: number | null;
   inclusions: string[];
   otherInclusions: string[];

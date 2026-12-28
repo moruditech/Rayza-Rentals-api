@@ -7,6 +7,8 @@ export { createListingsModule, type ListingsApi } from './module.js';
 
 declare module '../../platform/events/event-map.js' {
   interface EventMap {
+    /** A landlord deleted a listing. Its waiting list and rent records go with it. */
+    ListingDeleted: { listingId: string; landlordUserId: string };
     /** A listing changed status. Analytics and moderation react (Architecture 3.3, Section 7.2). */
     ListingStatusChanged: {
       listingId: string;

@@ -3,6 +3,7 @@ import multer, { MulterError } from 'multer';
 import {
   AppError,
   listingCreateSchema,
+  comingSoonSchema,
   listingUpdateSchema,
   objectIdSchema,
   photoOrderSchema,
@@ -136,6 +137,11 @@ export function registerLandlordRoutes(
   // ---- Status actions ----
   router.post('/listings/:id/submit', async (req, res) => {
     res.json(await listings.submit(userId(req), param(req, 'id')));
+  });
+
+  router.post('/listings/:id/coming-soon', async (req, res) => {
+    const { freeFrom } = comingSoonSchema.parse(req.body ?? {});
+    res.json(await listings.comingSoon(userId(req), param(req, 'id'), freeFrom));
   });
 
   for (const [path, action] of Object.entries(ACTION_PATHS)) {

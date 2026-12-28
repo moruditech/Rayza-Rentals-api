@@ -10,6 +10,8 @@ import { createMediaModule, type MediaApi } from '../modules/media/index.js';
 import { createModerationModule } from '../modules/moderation/index.js';
 import { createNotificationsModule } from '../modules/notifications/index.js';
 import { createVerificationModule } from '../modules/verification/index.js';
+import { createWaitingModule } from '../modules/waiting/index.js';
+import { createRentModule } from '../modules/rent/index.js';
 import type { AppModule } from './module.js';
 import { createSystemModule } from './system-module.js';
 import type { Platform } from './platform.js';
@@ -52,6 +54,11 @@ export function createModules(platform: Platform): ModuleSet {
     listings: listings.api,
   });
   const availability = createAvailabilityModule(platform, { listings: listings.api });
+  const waiting = createWaitingModule(platform, {
+    listings: listings.api,
+    notifications: notifications.api,
+  });
+  const rent = createRentModule(platform, { listings: listings.api, audit: audit.api });
   const identity = createIdentityModule(platform, {
     audit: audit.api,
     notifications: notifications.api,
@@ -70,6 +77,8 @@ export function createModules(platform: Platform): ModuleSet {
       analytics.module,
       moderation.module,
       availability.module,
+      waiting.module,
+      rent.module,
       identity.module,
       createSystemModule(platform, { notifications: notifications.api }),
     ],

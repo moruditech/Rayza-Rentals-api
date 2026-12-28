@@ -60,6 +60,8 @@ export interface ListingsService {
   create(userId: string, propertyId: string): Promise<ListingDto>;
   update(userId: string, id: string, patch: ListingPatch): Promise<ListingDto>;
   remove(userId: string, id: string): Promise<void>;
+  /** Coming soon: sets or removes the date a rented room will be free. */
+  comingSoon(userId: string, id: string, freeFrom: string | null): Promise<ListingDto>;
   addPhoto(userId: string, id: string, bytes: Buffer): Promise<ListingDto>;
   removePhoto(userId: string, id: string, photoId: string): Promise<ListingDto>;
   reorderPhotos(userId: string, id: string, photoIds: string[]): Promise<ListingDto>;
@@ -92,6 +94,7 @@ export interface ListingsDeps {
 
 const DAY_MS = 86_400_000;
 const NOT_EDITABLE = 'This listing cannot be changed now.';
+const COMING_SOON_MAX_DAYS = 90;
 const LIVE: readonly ListingStatus[] = ['active', 'flagged', 'paused', 'expired'];
 
 /** The status change an edit causes: a live listing goes back to review, a rejected one becomes a draft again. */
@@ -255,7 +258,33 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       if (!(await listings.softDelete(userId, id, deps.clock.now())))
         throw new AppError('NOT_FOUND');
       await audit(userId, 'listing.deleted', id);
-      void record;
+      await deps.events.publish('ListingDeleted', { listingId: record.id, landlordUserId: userId });
+    },
+
+    comingSoon: async (userId, id, freeFrom) => {
+      const record = await owned(userId, id);
+      if (record.status !== 'rented')
+        throw new AppError('CONFLICT', { message: 'Only a rented room can be coming soon.' });
+      if (freeFrom !== null && record.reviewOnRelist) {
+        throw new AppError('CONFLICT', {
+          message: 'Your numbers or property details changed. Relist this room for review first.',
+        });
+      }
+      const now = deps.clock.now();
+      if (freeFrom !== null) {
+        const day = (offset: number) =>
+          new Date(now.getTime() + 2 * 3_600_000 + offset * DAY_MS).toISOString().slice(0, 10);
+        if (freeFrom < day(0) || freeFrom > day(COMING_SOON_MAX_DAYS)) {
+          throw new AppError('VALIDATION_FAILED', {
+            fields: { freeFrom: [`Choose a date in the next ${COMING_SOON_MAX_DAYS} days.`] },
+          });
+        }
+      }
+      const saved = await listings.setFreeFrom(userId, id, freeFrom, now);
+      if (saved === null)
+        throw new AppError('CONFLICT', { message: 'This listing changed. Reload and try again.' });
+      await audit(userId, freeFrom === null ? 'listing.coming_soon_removed' : 'listing.coming_soon', id);
+      return dto(saved);
     },
 
     addPhoto: async (userId, id, bytes) => {
@@ -439,6 +468,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
         lastConfirmedAvailableAt: now,
       };
       let change: StatusChange = { status: to };
+      if (action === 'markRented') change = { status: to, unset: ['freeFrom'] };
       if (action === 'renew') change = { status: to, set: fresh };
       // Numbers or property details that changed while the room was rented are reviewed first (D-09).
       if (action === 'relist') {
@@ -446,9 +476,9 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
           ? {
               status: 'pending_review',
               set: { submittedAt: now },
-              unset: ['reviewNote', 'reviewOnRelist'],
+              unset: ['reviewNote', 'reviewOnRelist', 'freeFrom'],
             }
-          : { status: to, set: fresh };
+          : { status: to, set: fresh, unset: ['freeFrom'] };
       }
       const saved = await listings.save(userId, id, [record.status], {}, change, now);
       if (saved === null)

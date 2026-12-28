@@ -1,4 +1,4 @@
-import type { ContactChannel } from '../../shared/index.js';
+import type { ContactChannel, ListingStatus } from '../../shared/index.js';
 import type { AppModule } from '../../app/module.js';
 import type { Platform } from '../../app/platform.js';
 import type { AuditApi } from '../audit/index.js';
@@ -27,7 +27,18 @@ const HOUR = 3_600_000;
 /** Public API of the listings module (Architecture 3.3, Section 3.1). Read only for other modules. */
 export interface ListingsApi {
   /** A room that is public right now, or null. Decrypts nothing. */
-  resolvePublic(slug: string): Promise<{ id: string; landlordUserId: string } | null>;
+  resolvePublic(
+    slug: string,
+  ): Promise<{ id: string; landlordUserId: string; comingSoon?: boolean } | null>;
+  /** A rented or coming soon room that people may wait for. */
+  resolveWaitable(slug: string): Promise<{ id: string; landlordUserId: string } | null>;
+  /** The area and address of a live room, for an email. */
+  liveRoom(id: string): Promise<{ areaName: string; url: string } | null>;
+  /** The landlord's own room, or null. */
+  ownedRoom(
+    landlordUserId: string,
+    id: string,
+  ): Promise<{ id: string; status: ListingStatus } | null>;
   /** The WhatsApp or call link for a public room. The only place a number leaves the server (FR-S4). */
   getPublicContact(
     slug: string,
@@ -148,6 +159,12 @@ export function createListingsModule(
   };
   const api: ListingsApi = {
     resolvePublic: publicReads.resolve,
+    resolveWaitable: publicReads.resolveWaitable,
+    liveRoom: publicReads.liveRoom,
+    ownedRoom: async (userId, id) => {
+      const record = await listingsRepo.findOwned(userId, id);
+      return record === null ? null : { id: record.id, status: record.status };
+    },
     getPublicContact: publicReads.contactLink,
     idsOwnedBy: (userId) => listingsRepo.idsOwnedBy(userId),
     freshness,
