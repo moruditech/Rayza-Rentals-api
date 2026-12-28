@@ -6,7 +6,11 @@ export const TENANCIES_COLLECTION = 'tenancies';
 
 /** Everything about the tenant is sealed together with the landlord's key. */
 export interface TenancyData extends TenantCreate {
-  trackedFrom: string;
+  addedOn: string;
+  /** Rent before each change, oldest first: months before `before` were charged `rentCents`. */
+  earlierRents: Array<{ before: string; rentCents: number }>;
+  /** How many receipt numbers have been used. A deleted payment's number is not used again. */
+  issued: number;
   payments: PaymentDto[];
 }
 

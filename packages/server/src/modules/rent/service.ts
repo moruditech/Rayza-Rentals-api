@@ -32,11 +32,16 @@ export function createRentService(deps: {
 
   const summary = ({ listingId, data }: Tenancy): RentSummaryDto => ({
     listingId,
-    ...rentStatus({ ...data, today: today() }),
+    ...rentStatus({
+      ...data,
+      // Months before moving in, or before tracking started, are not counted.
+      trackedFrom: data.moveInDate > data.addedOn ? data.moveInDate : data.addedOn,
+      today: today(),
+    }),
   });
 
   const dto = (tenancy: Tenancy): TenancyDto => {
-    const { trackedFrom: _, payments, ...tenant } = tenancy.data;
+    const { addedOn: _a, earlierRents: _e, issued: _i, payments, ...tenant } = tenancy.data;
     return {
       ...tenant,
       ...summary(tenancy),
@@ -56,6 +61,32 @@ export function createRentService(deps: {
     return tenancy === null ? null : dto(tenancy);
   }
 
+  async function current(userId: string, listingId: string): Promise<Tenancy> {
+    await room(userId, listingId);
+    const tenancy = await deps.tenancies.find(userId, listingId);
+    if (tenancy === null) throw new AppError('NOT_FOUND');
+    return tenancy;
+  }
+
+  async function save(userId: string, tenancy: Tenancy, action: string, data: TenancyData) {
+    if (!(await deps.tenancies.save(userId, tenancy, data, deps.clock.now())))
+      throw new AppError('CONFLICT', { message: 'This changed. Reload and try again.' });
+    await audit(userId, action, tenancy.listingId);
+    return read(userId, tenancy.listingId);
+  }
+
+  const notInFuture = (paidOn: string) => {
+    if (paidOn > today())
+      throw new AppError('VALIDATION_FAILED', {
+        fields: { paidOn: ['The payment date cannot be in the future.'] },
+      });
+  };
+
+  const requirePayment = (tenancy: Tenancy, paymentId: string) => {
+    if (!tenancy.data.payments.some((payment) => payment.id === paymentId))
+      throw new AppError('NOT_FOUND');
+  };
+
   return {
     read,
 
@@ -65,10 +96,11 @@ export function createRentService(deps: {
     addTenant: async (userId: string, listingId: string, tenant: TenantCreate) => {
       if ((await room(userId, listingId)).status !== 'rented')
         throw new AppError('CONFLICT', { message: 'Mark the room as rented first.' });
-      const date = today();
       const data: TenancyData = {
         ...tenant,
-        trackedFrom: tenant.moveInDate > date ? tenant.moveInDate : date,
+        addedOn: today(),
+        earlierRents: [],
+        issued: 0,
         payments: [],
       };
       if (!(await deps.tenancies.insert(userId, listingId, data, deps.clock.now())))
@@ -77,32 +109,66 @@ export function createRentService(deps: {
       return read(userId, listingId);
     },
 
-    addPayment: async (userId: string, listingId: string, payment: PaymentCreate) => {
-      await room(userId, listingId);
-      const tenancy = await deps.tenancies.find(userId, listingId);
-      if (tenancy === null) throw new AppError('NOT_FOUND');
-      if (payment.paidOn > today())
-        throw new AppError('VALIDATION_FAILED', {
-          fields: { paidOn: ['The payment date cannot be in the future.'] },
-        });
-      const count = tenancy.data.payments.length;
-      if (count >= MAX_PAYMENTS)
-        throw new AppError('CONFLICT', { message: 'No more payments can be added.' });
-      const data: TenancyData = {
+    editTenant: async (userId: string, listingId: string, tenant: TenantCreate) => {
+      const tenancy = await current(userId, listingId);
+      const { rentCents, earlierRents } = tenancy.data;
+      const month = today().slice(0, 7);
+      // A new rent counts from this month. Earlier months keep what was charged then.
+      const changed =
+        tenant.rentCents !== rentCents && !earlierRents.some((earlier) => earlier.before === month);
+      return save(userId, tenancy, 'rent.tenant_edited', {
         ...tenancy.data,
+        ...tenant,
+        earlierRents: changed ? [...earlierRents, { before: month, rentCents }] : earlierRents,
+      });
+    },
+
+    addPayment: async (userId: string, listingId: string, payment: PaymentCreate) => {
+      const tenancy = await current(userId, listingId);
+      notInFuture(payment.paidOn);
+      const { issued, payments } = tenancy.data;
+      if (issued >= MAX_PAYMENTS)
+        throw new AppError('CONFLICT', { message: 'No more payments can be added.' });
+      const number = issued + 1;
+      return save(userId, tenancy, 'rent.payment_recorded', {
+        ...tenancy.data,
+        issued: number,
         payments: [
-          ...tenancy.data.payments,
+          ...payments,
           {
             ...payment,
-            id: String(count + 1),
-            receiptNumber: `${tenancy.id.slice(-6).toUpperCase()}-${String(count + 1).padStart(3, '0')}`,
+            id: String(number),
+            receiptNumber: `${tenancy.id.slice(-6).toUpperCase()}-${String(number).padStart(3, '0')}`,
           },
         ],
-      };
-      if (!(await deps.tenancies.save(userId, tenancy, data, deps.clock.now())))
-        throw new AppError('CONFLICT', { message: 'This changed. Reload and try again.' });
-      await audit(userId, 'rent.payment_recorded', listingId);
-      return read(userId, listingId);
+      });
+    },
+
+    /** The receipt number stays with the corrected payment. */
+    editPayment: async (
+      userId: string,
+      listingId: string,
+      paymentId: string,
+      payment: PaymentCreate,
+    ) => {
+      const tenancy = await current(userId, listingId);
+      notInFuture(payment.paidOn);
+      requirePayment(tenancy, paymentId);
+      return save(userId, tenancy, 'rent.payment_edited', {
+        ...tenancy.data,
+        payments: tenancy.data.payments.map((old) =>
+          old.id === paymentId ? { ...old, ...payment } : old,
+        ),
+      });
+    },
+
+    deletePayment: async (userId: string, listingId: string, paymentId: string) => {
+      const tenancy = await current(userId, listingId);
+      requirePayment(tenancy, paymentId);
+      return save(userId, tenancy, 'rent.payment_deleted', {
+        ...tenancy.data,
+        payments: tenancy.data.payments.filter((old) => old.id !== paymentId),
+      });
     },
 
     /** Deletes the tenant's details and payments. */

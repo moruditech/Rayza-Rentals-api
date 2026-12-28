@@ -12,6 +12,7 @@ const userId = (req: Request): string => {
   return req.auth.userId;
 };
 const listingId = (req: Request): string => String(req.params['listingId'] ?? '');
+const paymentId = (req: Request): string => String(req.params['paymentId'] ?? '');
 
 export function createRentModule(
   platform: Platform,
@@ -50,6 +51,26 @@ export function createRentModule(
         res
           .status(201)
           .json({ tenancy: await service.addPayment(userId(req), listingId(req), payment) });
+      });
+      landlord.patch('/rent/:listingId', async (req, res) => {
+        const tenant = tenantCreateSchema.parse(req.body ?? {});
+        res.json({ tenancy: await service.editTenant(userId(req), listingId(req), tenant) });
+      });
+      landlord.patch('/rent/:listingId/payments/:paymentId', async (req, res) => {
+        const payment = paymentCreateSchema.parse(req.body ?? {});
+        res.json({
+          tenancy: await service.editPayment(
+            userId(req),
+            listingId(req),
+            paymentId(req),
+            payment,
+          ),
+        });
+      });
+      landlord.delete('/rent/:listingId/payments/:paymentId', async (req, res) => {
+        res.json({
+          tenancy: await service.deletePayment(userId(req), listingId(req), paymentId(req)),
+        });
       });
       landlord.delete('/rent/:listingId', async (req, res) => {
         await service.movedOut(userId(req), listingId(req));

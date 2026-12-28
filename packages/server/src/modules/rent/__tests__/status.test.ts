@@ -29,4 +29,15 @@ describe('rent status', () => {
     const result = rentStatus({ ...base, trackedFrom: '2026-10-05', today: '2026-10-05' });
     expect(result).toMatchObject({ state: 'due', month: '2026-11' });
   });
+
+  it('charges earlier months the rent of that time', () => {
+    const result = rentStatus({
+      ...base,
+      rentCents: 250_000,
+      earlierRents: [{ before: '2026-12', rentCents: 200_000 }],
+      payments: [paid('2026-10'), paid('2026-11')],
+      today: '2026-12-15',
+    });
+    expect(result).toMatchObject({ state: 'late', month: '2026-12', balanceCents: 250_000 });
+  });
 });

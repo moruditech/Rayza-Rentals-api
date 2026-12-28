@@ -557,6 +557,20 @@ op('post', '/api/me/rent/{listingId}/payments', 'Record a payment', {
   status: 201,
   response: ref('TenancyReply'),
 });
+op('patch', '/api/me/rent/{listingId}', "Correct the tenant's details. A new rent counts from this month", {
+  auth: L,
+  body: S.tenantCreateSchema,
+  response: ref('TenancyReply'),
+});
+op('patch', '/api/me/rent/{listingId}/payments/{paymentId}', 'Correct a payment', {
+  auth: L,
+  body: S.paymentCreateSchema,
+  response: ref('TenancyReply'),
+});
+op('delete', '/api/me/rent/{listingId}/payments/{paymentId}', 'Delete a payment', {
+  auth: L,
+  response: ref('TenancyReply'),
+});
 op('delete', '/api/me/rent/{listingId}', 'Moved out: delete the tenant and payments', {
   auth: L,
   status: 204,

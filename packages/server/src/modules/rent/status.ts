@@ -16,6 +16,8 @@ export function dueDateOf(month: string, dueDay: number): string {
 
 export function rentStatus(input: {
   rentCents: number;
+  /** Months before `before` were charged this earlier rent. Oldest first. */
+  earlierRents?: ReadonlyArray<{ before: string; rentCents: number }>;
   dueDay: number;
   /** Months due before this date are not counted: the later of moving in and starting to track. */
   trackedFrom: string;
@@ -26,7 +28,9 @@ export function rentStatus(input: {
   const paid = new Map<string, number>();
   for (const { month, amountCents } of input.payments)
     paid.set(month, (paid.get(month) ?? 0) + amountCents);
-  const owing = (month: string) => Math.max(0, rentCents - (paid.get(month) ?? 0));
+  const rentFor = (month: string) =>
+    input.earlierRents?.find((earlier) => month < earlier.before)?.rentCents ?? rentCents;
+  const owing = (month: string) => Math.max(0, rentFor(month) - (paid.get(month) ?? 0));
   const current = today.slice(0, 7);
 
   let month = input.trackedFrom.slice(0, 7);
@@ -40,6 +44,6 @@ export function rentStatus(input: {
     return { state: 'late', month, dueDate, balanceCents };
   }
   const state: RentState =
-    owing(current) === 0 ? 'paid' : owing(month) < rentCents ? 'part_paid' : 'due';
+    owing(current) === 0 ? 'paid' : owing(month) < rentFor(month) ? 'part_paid' : 'due';
   return { state, month, dueDate, balanceCents: owing(month) };
 }
