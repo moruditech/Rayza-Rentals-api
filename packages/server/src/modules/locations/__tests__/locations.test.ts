@@ -68,6 +68,7 @@ describe('admin management (FR-A5)', () => {
     });
     townId = (town.body as Item).id;
     expect(town.status).toBe(201);
+    expect((town.body as Item).active).toBe(false);
     expect((town.body as Item).slug).toBe('witbank-emalahleni');
     const area = await admin('/api/admin/locations', {
       type: 'area',
@@ -153,7 +154,19 @@ describe('admin management (FR-A5)', () => {
 });
 
 describe('public list (FR-T2)', () => {
+  it('hides a new town and its areas until it is switched on', async () => {
+    const list = items(await h.get('/api/admin/locations', { cookie: adminCookie }));
+    const town = list.find((item) => item.name === 'Middelburg');
+    const names = async () => items(await h.get('/api/locations')).map((item) => item.parentId);
+    expect(await names()).not.toContain(town?.id);
+    await admin(`/api/admin/locations/${town?.id}`, { active: true }, 'patch');
+    expect(await names()).toContain(town?.id);
+  });
+
   it('shows active places only, without a session, and allows short caching', async () => {
+    const list = items(await h.get('/api/admin/locations', { cookie: adminCookie }));
+    const witbank = list.find((item) => item.name === 'Witbank (eMalahleni)');
+    await admin(`/api/admin/locations/${witbank?.id}`, { active: true }, 'patch');
     const response = await h.get('/api/locations');
     expect(response.status).toBe(200);
     expect(response.headers['cache-control']).toBe('public, max-age=300');

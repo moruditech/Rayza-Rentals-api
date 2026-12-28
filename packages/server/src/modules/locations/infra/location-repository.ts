@@ -35,6 +35,8 @@ export interface LocationRepository {
       slug: string;
       parentId: string | null;
       centroid?: { lat: number; lng: number };
+      /** False creates the place hidden. */
+      active?: boolean;
     },
     now: Date,
   ): Promise<LocationRecord>;
@@ -78,7 +80,7 @@ export function createLocationRepository(getDb: () => Db): LocationRepository {
         name: input.name,
         slug: input.slug,
         parentId: input.parentId === null ? null : new ObjectId(input.parentId),
-        active: true,
+        active: input.active ?? true,
         ...(input.centroid === undefined ? {} : { centroid: input.centroid }),
         createdAt: now,
         updatedAt: now,

@@ -70,6 +70,7 @@ export function createLocationsService(deps: {
     name: string;
     parentId: string | null;
     centroid?: { lat: number; lng: number };
+    active?: boolean;
   }): Promise<LocationRecord> {
     const expected = requiredParentType(input.type);
     if (expected === null) {
@@ -102,7 +103,12 @@ export function createLocationsService(deps: {
   }
 
   const api: LocationsApi = {
-    listActive: async () => (await repository.list({ activeOnly: true })).map(toDto),
+    listActive: async () => {
+      const active = await repository.list({ activeOnly: true });
+      const ids = new Set(active.map((place) => place.id));
+      // A hidden town hides its areas too.
+      return active.filter((place) => place.parentId === null || ids.has(place.parentId)).map(toDto);
+    },
 
     resolveArea: async (areaId) => {
       const area = await repository.findById(areaId);
@@ -138,6 +144,8 @@ export function createLocationsService(deps: {
         name: input.name,
         parentId: input.parentId,
         ...(centroid === undefined ? {} : { centroid }),
+        // A new town stays hidden until the administrator switches it on.
+        ...(input.type === 'town' ? { active: false } : {}),
       });
       await deps.audit.record({
         actor: { id: actor.id, role: 'admin' },
