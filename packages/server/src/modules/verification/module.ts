@@ -3,7 +3,10 @@ import type { Platform } from '../../app/platform.js';
 import type { AuditApi } from '../audit/index.js';
 import type { LandlordsApi } from '../landlords/index.js';
 import { registerVerificationRoutes } from './api/routes.js';
-import { createVerificationService } from './application/verification-service.js';
+import {
+  createVerificationService,
+  type ListingOwnership,
+} from './application/verification-service.js';
 import {
   createVerificationRepository,
   VERIFICATIONS_COLLECTION,
@@ -18,7 +21,7 @@ export interface VerificationApi {
 
 export function createVerificationModule(
   platform: Platform,
-  modules: { audit: AuditApi; landlords: LandlordsApi },
+  modules: { audit: AuditApi; landlords: LandlordsApi; listings: ListingOwnership },
 ): { module: AppModule; api: VerificationApi } {
   const repository = createVerificationRepository({
     getDb: () => platform.db.get(),
@@ -29,6 +32,7 @@ export function createVerificationModule(
   const service = createVerificationService({
     repository,
     landlords: modules.landlords,
+    listings: modules.listings,
     audit: modules.audit,
     clock: platform.clock,
     uploadLimiter: platform.limiters.database('verification:landlord', {

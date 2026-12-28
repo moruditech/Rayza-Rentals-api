@@ -17,6 +17,11 @@ const DELETE_AFTER_DAYS = 29;
 const LINK_MINUTES = 5;
 const DAY_MS = 86_400_000;
 
+/** Whether a room is this landlord's. The listings module answers it. */
+export interface ListingOwnership {
+  owns(userId: string, listingId: string): Promise<boolean>;
+}
+
 const toDto = ({ landlordUserId: _owner, ...dto }: Verification): VerificationDto => dto;
 
 export function createVerificationService(deps: {
@@ -25,6 +30,7 @@ export function createVerificationService(deps: {
   audit: AuditApi;
   clock: Clock;
   uploadLimiter: RateLimiter;
+  listings: ListingOwnership;
 }) {
   const { repository } = deps;
 
@@ -72,6 +78,8 @@ export function createVerificationService(deps: {
       note: string,
       preferredDay?: string,
     ) => {
+      // Another landlord's room must not reach the administrator's visit list.
+      if (!(await deps.listings.owns(userId, listingId))) throw new AppError('NOT_FOUND');
       if (await repository.hasPending(userId, 'visit')) {
         throw new AppError('CONFLICT', { message: 'You already have a visit request waiting.' });
       }

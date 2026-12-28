@@ -40,6 +40,10 @@ export function createModules(platform: Platform): ModuleSet {
   const verification = createVerificationModule(platform, {
     audit: audit.api,
     landlords: landlords.api,
+    // Listings is built below, and asked only when a request arrives.
+    listings: {
+      owns: async (userId, id) => (await listings.api.ownedRoom(userId, id)) !== null,
+    },
   });
   const listings = createListingsModule(platform, {
     audit: audit.api,

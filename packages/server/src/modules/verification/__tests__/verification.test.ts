@@ -357,6 +357,23 @@ describe('visit requests (FR-L6, D-16)', () => {
     void propertyId;
   });
 
+  it("refuses another landlord's room, or one that does not exist", async () => {
+    const owner = await signedInLandlord(env.h);
+    const { listingId } = await readyListing(env, owner.cookie, { withDocuments: false });
+    const other = await signedInLandlord(env.h);
+    for (const id of [listingId, '000000000000000000000000']) {
+      const response = await env.h.post(
+        '/api/me/verifications/visit-request',
+        { listingId: id },
+        { cookie: other.cookie },
+      );
+      expect(response.status).toBe(404);
+    }
+    expect(
+      await db().collection('verifications').countDocuments({ landlordUserId: other.userId }),
+    ).toBe(0);
+  });
+
   it('cannot record a visit for a landlord whose documents are not checked', async () => {
     const admin = await signedInAdmin(env.h);
     const { cookie } = await signedInLandlord(env.h);
