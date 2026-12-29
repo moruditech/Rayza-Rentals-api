@@ -9,6 +9,10 @@ export interface TemplateDataMap {
   login_code: { code: string; minutes: string };
   /** Link to confirm a new account's email address (FR-L1). */
   email_verification: { token: string };
+  /** Staff made an account for a landlord, who sets the password. */
+  landlord_invite: { token: string };
+  /** The link is to the admin console, passed in the data. */
+  staff_invite: { url: string };
   /** Link to set a new password (FR-L10). */
   password_reset: { token: string };
   /** Link sent to the new address when an administrator changes a landlord's email (FR-A8). */
@@ -154,6 +158,36 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
         buttonText: 'Confirm my email',
         url: link(appUrl, '/verify-email', data.token),
         outro: 'If you did not register, you can ignore this email.',
+      }),
+    }),
+  },
+  landlord_invite: {
+    priority: 1,
+    needsLink: true,
+    render: (data, { appUrl, recipientName }) => ({
+      subject: 'Confirm your Rayza Rentals account',
+      ...layout({
+        name: recipientName,
+        intro:
+          'The Rayza Rentals team created a landlord account for you. Choose a password to confirm it. Your account stays closed until you do.',
+        buttonText: 'Set my password',
+        url: link(appUrl, '/accept-invite', data.token),
+        outro:
+          'The link works once, for 7 days. If you did not ask for an account, ignore this email and it is deleted after 30 days.',
+      }),
+    }),
+  },
+  staff_invite: {
+    priority: 1,
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'Join the Rayza Rentals team',
+      ...layout({
+        name: recipientName,
+        intro: 'You have been added to the Rayza Rentals admin team. Choose a password to join.',
+        buttonText: 'Set my password',
+        url: data.url,
+        outro: 'The link works once, for 7 days.',
       }),
     }),
   },

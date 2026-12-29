@@ -21,6 +21,10 @@ export const CODE_RESEND_MS = MINUTE;
 
 /** Proposed. */
 export const EMAIL_VERIFICATION_TOKEN_MS = 24 * HOUR;
+/** An emailed invitation to set a password. */
+export const INVITE_TOKEN_MS = 7 * DAY;
+/** A landlord account made by staff and never accepted is deleted after this long. */
+export const INVITED_ACCOUNT_DAYS = 30;
 /** Proposed. */
 export const PASSWORD_RESET_TOKEN_MS = HOUR;
 

@@ -13,7 +13,14 @@ export async function getAccount(
     deps.users.loadProfile(userId),
     deps.users.findById(userId),
   ]);
-  return { id: userId, role, ...profile, twoStep: user?.twoStep === true };
+  return {
+    id: userId,
+    role,
+    staffRole: user?.staffRole ?? null,
+    ...profile,
+    // Staff are always asked for the code.
+    twoStep: role === 'admin' || user?.twoStep === true,
+  };
 }
 
 export interface AccountUpdate {

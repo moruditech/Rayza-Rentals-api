@@ -1,10 +1,10 @@
+import { signedInAdmin } from '../../../test-support/admin.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   newLandlord,
   registerVerified,
   signIn,
   startHarness,
-  STRONG_PASSWORD,
   type Harness,
 } from '../../../test-support/app-harness.js';
 import { slugFromName, requiredParentType } from '../domain/location-rules.js';
@@ -13,17 +13,7 @@ let h: Harness;
 let adminCookie: string;
 beforeAll(async () => {
   h = await startHarness();
-  const identity = h.running.composition.apis?.identity;
-  await identity?.createAdmin({
-    fullName: 'Locations Admin',
-    email: 'locations.admin@example.com',
-    password: STRONG_PASSWORD,
-  });
-  const first = await h.post('/api/admin/auth/login', {
-    email: 'locations.admin@example.com',
-    password: STRONG_PASSWORD,
-  });
-  adminCookie = String(first.headers['set-cookie']).split(';')[0] ?? '';
+  adminCookie = (await signedInAdmin(h)).cookie;
 });
 afterAll(async () => {
   await h.stop();

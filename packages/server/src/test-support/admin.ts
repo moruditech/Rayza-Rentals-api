@@ -1,4 +1,4 @@
-import { sessionCookie, STRONG_PASSWORD, type Harness } from './app-harness.js';
+import { lastEmailTo, sessionCookie, STRONG_PASSWORD, type Harness } from './app-harness.js';
 
 let counter = 0;
 
@@ -13,7 +13,10 @@ export async function signedInAdmin(h: Harness): Promise<{ cookie: string; userI
     email,
     password: STRONG_PASSWORD,
   });
-  const response = await h.post('/api/admin/auth/login', { email, password: STRONG_PASSWORD });
+  const first = await h.post('/api/admin/auth/login', { email, password: STRONG_PASSWORD });
+  const { challenge } = first.body as { challenge: string };
+  const code = /\b\d{6}\b/.exec(lastEmailTo(h.emails, email).text)?.[0] ?? '';
+  const response = await h.post('/api/admin/auth/login/code', { challenge, code });
   const cookie = sessionCookie(response);
   if (cookie === null) throw new Error(`Admin sign-in failed: ${response.status}`);
   return { cookie, userId: created.userId };

@@ -20,6 +20,7 @@ export function registerAdminSearchRoutes(router: Router, context: { deps: Ident
     ...(await deps.users.loadProfile(userId)),
     tier: await deps.landlords.getTier(userId),
     suspended: (await deps.landlords.getProfile(userId))?.status === 'suspended',
+    invited: (await deps.users.findById(userId))?.status === 'invited',
   });
 
   router.get('/landlords/search', async (req, res) => {

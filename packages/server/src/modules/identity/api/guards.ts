@@ -3,6 +3,7 @@ import { AppError, type UserRole } from '../../../shared/index.js';
 import { authenticate, type AuthContext } from '../application/session-service.js';
 import type { IdentityDeps } from '../application/deps.js';
 import { readSessionToken } from './cookies.js';
+import { staffMayCall } from '../domain/staff-policy.js';
 
 type AuthDeps = Pick<IdentityDeps, 'sessions' | 'users' | 'clock' | 'adminIdleMs'>;
 
@@ -43,6 +44,10 @@ export function requireAdmin(deps: AuthDeps): RequestHandler {
     if (req.auth === undefined) throw new AppError('UNAUTHENTICATED');
     if (req.auth.role !== 'admin') throw new AppError('FORBIDDEN');
     if (!req.auth.mfaVerified) throw new AppError('UNAUTHENTICATED'); // password step only: the second factor is still missing
+    if (req.auth.staffRole === null) throw new AppError('FORBIDDEN');
+    if (!staffMayCall(req.auth.staffRole, req.method, req.path)) {
+      throw new AppError('FORBIDDEN', { message: 'Your role does not allow this.' });
+    }
     next();
   };
 }

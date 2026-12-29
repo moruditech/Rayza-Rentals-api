@@ -72,6 +72,8 @@ export interface AdminLandlordDto {
   whatsappNumber: string | null;
   tier: string;
   suspended: boolean;
+  /** Made by staff and not confirmed by the landlord yet. */
+  invited: boolean;
 }
 
 type IntegrationState = 'ready' | 'not_configured' | 'failing';

@@ -1,3 +1,4 @@
+import { STAFF_ROLES, type StaffRole } from '../enums/index.js';
 import { z } from 'zod';
 import { emailSchema, passwordSchema, personNameSchema, saMobileSchema } from './common.js';
 
@@ -85,10 +86,49 @@ export const deleteOwnAccountSchema = z.object({ confirm: z.literal('DELETE') })
 export interface AccountDto {
   id: string;
   role: 'landlord' | 'admin';
+  /** Null for landlords. */
+  staffRole: StaffRole | null;
   fullName: string;
   email: string;
   mobile: string | null;
   whatsappNumber: string | null;
   /** A code is emailed at sign-in. */
   twoStep: boolean;
+}
+
+/** A new member of staff. They choose their password from the emailed link. */
+export const staffInviteSchema = z.object({
+  fullName: personNameSchema,
+  email: emailSchema,
+  role: z.enum(STAFF_ROLES),
+});
+
+export const staffUpdateSchema = z
+  .object({ role: z.enum(STAFF_ROLES).optional(), disabled: z.boolean().optional() })
+  .refine(
+    (value) => value.role !== undefined || value.disabled !== undefined,
+    'Nothing to change.',
+  );
+
+/** A landlord account made by staff. The landlord confirms it from the emailed link. */
+export const landlordCreateSchema = z.object({
+  fullName: personNameSchema,
+  email: emailSchema,
+  mobile: saMobileSchema,
+  whatsappNumber: saMobileSchema.optional(),
+});
+
+export const acceptInviteSchema = z.object({
+  token: linkTokenSchema,
+  password: passwordSchema,
+  /** Required from landlords. */
+  acceptTerms: z.boolean().optional(),
+});
+
+export interface StaffDto {
+  id: string;
+  fullName: string;
+  email: string;
+  role: StaffRole;
+  status: 'invited' | 'active' | 'disabled';
 }

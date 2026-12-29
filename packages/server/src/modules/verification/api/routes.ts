@@ -62,22 +62,31 @@ export function registerVerificationRoutes(
       .json(await service.requestVisit(signedIn(req), listingId, note ?? '', preferredDay));
   });
 
+  /** Field agents arrange visits. Identity documents are not for them. */
+  const visitsOnly = (req: Request): boolean => req.auth?.staffRole === 'field_agent';
+
   routers.admin.get('/verifications', async (req, res) => {
     const { landlord } = req.query;
-    res.json({
-      items: await service.queue(
-        typeof landlord === 'string'
-          ? { landlordUserId: objectIdSchema.parse(landlord) }
-          : { status: 'submitted' },
-      ),
-    });
+    const items = await service.queue(
+      typeof landlord === 'string'
+        ? { landlordUserId: objectIdSchema.parse(landlord) }
+        : { status: 'submitted' },
+    );
+    res.json({ items: visitsOnly(req) ? items.filter((item) => item.kind === 'visit') : items });
   });
 
   const param = (req: Request, name: string): string => String(req.params[name] ?? '');
 
   routers.admin.post('/verifications/:id/decision', async (req, res) => {
     const { decision, reason } = verificationDecisionSchema.parse(req.body ?? {});
-    await service.decide(signedIn(req), param(req, 'id'), decision, reason);
+    const id = param(req, 'id');
+    if (visitsOnly(req)) {
+      const waiting = await service.queue({ status: 'submitted' });
+      if (!waiting.some((item) => item.id === id && item.kind === 'visit')) {
+        throw new AppError('FORBIDDEN', { message: 'Your role does not allow this.' });
+      }
+    }
+    await service.decide(signedIn(req), id, decision, reason);
     res.status(204).end();
   });
 

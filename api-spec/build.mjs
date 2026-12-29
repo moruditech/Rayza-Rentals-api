@@ -166,6 +166,7 @@ const schemas = {
   Account: obj({
     id: str,
     role: one(S.USER_ROLES),
+    staffRole: nul(one(S.STAFF_ROLES)),
     fullName: str,
     email: str,
     mobile: nul(str),
@@ -263,6 +264,14 @@ const schemas = {
     whatsappNumber: nul(str),
     tier,
     suspended: bool,
+    invited: bool,
+  }),
+  Staff: obj({
+    id: str,
+    fullName: str,
+    email: str,
+    role: one(S.STAFF_ROLES),
+    status: one(['invited', 'active', 'disabled']),
   }),
   AdminRoom: obj({ id: str, status, areaName: str, exactAddress: str }),
   AdminReport: obj({
@@ -277,7 +286,15 @@ const schemas = {
     overdue: bool,
     landlordUserId: str,
     room: nul(
-      obj({ id: str, slug: str, status, areaName: str, roomType: nul(one(S.ROOM_TYPES)), rentCents: nul(int), removed: bool }),
+      obj({
+        id: str,
+        slug: str,
+        status,
+        areaName: str,
+        roomType: nul(one(S.ROOM_TYPES)),
+        rentCents: nul(int),
+        removed: bool,
+      }),
     ),
     relatedRoomId: nul(str),
   }),
@@ -574,11 +591,16 @@ op('post', '/api/me/rent/{listingId}/payments', 'Record a payment', {
   status: 201,
   response: ref('TenancyReply'),
 });
-op('patch', '/api/me/rent/{listingId}', "Correct the tenant's details. A new rent counts from this month", {
-  auth: L,
-  body: S.tenantCreateSchema,
-  response: ref('TenancyReply'),
-});
+op(
+  'patch',
+  '/api/me/rent/{listingId}',
+  "Correct the tenant's details. A new rent counts from this month",
+  {
+    auth: L,
+    body: S.tenantCreateSchema,
+    response: ref('TenancyReply'),
+  },
+);
 op('patch', '/api/me/rent/{listingId}/payments/{paymentId}', 'Correct a payment', {
   auth: L,
   body: S.paymentCreateSchema,
@@ -617,8 +639,8 @@ op('post', '/api/me/verifications/visit-request', 'Ask for a visit', {
 
 op('post', '/api/admin/auth/login', 'Administrator sign-in', {
   body: S.adminLoginSchema,
-  // Sets the rayza_admin_sid cookie, unless two-step is on: then a challenge is returned instead.
-  response: { type: 'object', properties: { twoStep: bool, challenge: str }, required: ['twoStep'] },
+  // No cookie yet: the challenge goes to /api/admin/auth/login/code with the emailed code.
+  response: obj({ twoStep: bool, challenge: str }),
   limit: 'growing delays after failures',
 });
 paths['/api/admin/auth/login'].post.parameters = [{ $ref: '#/components/parameters/RayzaRequest' }];
@@ -635,10 +657,7 @@ op('post', '/api/admin/auth/login/resend', 'Email a new sign-in code', {
 for (const path of ['/api/admin/auth/login/code', '/api/admin/auth/login/resend']) {
   paths[path].post.parameters = [{ $ref: '#/components/parameters/RayzaRequest' }];
 }
-for (const [base, auth, who] of [
-  ['/api/me/two-step', L, 'landlord'],
-  ['/api/admin/security/two-step', A, 'administrator'],
-]) {
+for (const [base, auth, who] of [['/api/me/two-step', L, 'landlord']]) {
   op('post', `${base}/start`, `Turn on two-step (${who}): check the password, email a code`, {
     auth,
     body: S.passwordOnlySchema,
@@ -662,6 +681,43 @@ for (const [base, auth, who] of [
     response: ref('Account'),
   });
 }
+op('post', '/api/auth/accept-invite', 'A landlord confirms an account made by staff', {
+  body: S.acceptInviteSchema,
+  status: 204,
+});
+op('post', '/api/admin/auth/accept-invite', 'A new member of staff sets a password', {
+  body: S.acceptInviteSchema,
+  status: 204,
+});
+paths['/api/admin/auth/accept-invite'].post.parameters = [
+  { $ref: '#/components/parameters/RayzaRequest' },
+];
+op('get', '/api/admin/team', 'Staff accounts. Super admin', { auth: A, response: items('Staff') });
+op('post', '/api/admin/team', 'Invite a member of staff. Super admin', {
+  auth: A,
+  body: S.staffInviteSchema,
+  status: 201,
+  response: ref('Staff'),
+});
+op('patch', '/api/admin/team/{id}', 'Change a role, disable or enable. Super admin', {
+  auth: A,
+  body: S.staffUpdateSchema,
+  response: ref('Staff'),
+});
+op('post', '/api/admin/team/{id}/invite', 'Send the invitation again. Super admin', {
+  auth: A,
+  status: 204,
+});
+op('post', '/api/admin/landlords', 'Make a landlord account. Super admin or field agent', {
+  auth: A,
+  body: S.landlordCreateSchema,
+  status: 201,
+  response: obj({ userId: str }),
+});
+op('post', '/api/admin/landlords/{id}/invite', 'Send the landlord invitation again', {
+  auth: A,
+  status: 204,
+});
 op('post', '/api/admin/auth/logout', 'Admin sign-out', { auth: A, status: 204 });
 op('get', '/api/admin/me', 'The signed-in administrator', { auth: A, response: ref('Account') });
 op('get', '/api/admin/stats', 'Counts and a 7-day series', {

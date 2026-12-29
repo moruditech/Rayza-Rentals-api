@@ -10,6 +10,10 @@
 export const USER_ROLES = ['landlord', 'admin'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
+/** What an administrator account may do. The permissions are in identity/domain/staff-policy. */
+export const STAFF_ROLES = ['super_admin', 'reviewer', 'field_agent'] as const;
+export type StaffRole = (typeof STAFF_ROLES)[number];
+
 /** Listing lifecycle (SDD 6.1). */
 export const LISTING_STATUSES = [
   'draft',

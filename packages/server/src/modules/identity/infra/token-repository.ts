@@ -1,6 +1,7 @@
 import type { Collection, Db } from 'mongodb';
 
 export const EMAIL_VERIFICATION_COLLECTION = 'emailVerificationTokens';
+export const INVITE_COLLECTION = 'inviteTokens';
 export const PASSWORD_RESET_COLLECTION = 'passwordResetTokens';
 
 interface TokenDoc {

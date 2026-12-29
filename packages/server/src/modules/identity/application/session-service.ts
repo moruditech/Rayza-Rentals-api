@@ -1,10 +1,12 @@
-import type { UserRole } from '../../../shared/index.js';
+import type { StaffRole, UserRole } from '../../../shared/index.js';
 import { generateToken, hashToken } from '../../../platform/crypto/index.js';
 import type { IdentityDeps } from './deps.js';
 
 export interface AuthContext {
   userId: string;
   role: UserRole;
+  /** Read from the account on every request, so a change applies at once. */
+  staffRole: StaffRole | null;
   sessionId: string;
   mfaVerified: boolean;
 }
@@ -68,6 +70,7 @@ export async function authenticate(
   return {
     userId: session.userId,
     role: session.role,
+    staffRole: user.staffRole,
     sessionId,
     mfaVerified: session.mfaVerified,
   };

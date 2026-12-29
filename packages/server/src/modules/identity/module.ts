@@ -8,6 +8,8 @@ import type { NotificationsApi } from '../notifications/index.js';
 import { createAdmin, type CreateAdminInput } from './application/admin-auth.js';
 import type { IdentityDeps } from './application/deps.js';
 import { registerContactAdminRoutes } from './api/contact-admin.routes.js';
+import { registerAcceptRoute, registerInviteAdminRoutes } from './api/invite.routes.js';
+import { createInviteService } from './application/invites.js';
 import { createContactAdminService } from './application/contact-admin-service.js';
 import {
   CONTACT_ADMIN_COLLECTION,
@@ -34,6 +36,7 @@ import { createThrottleRepository, THROTTLES_COLLECTION } from './infra/throttle
 import {
   createTokenRepository,
   EMAIL_VERIFICATION_COLLECTION,
+  INVITE_COLLECTION,
   PASSWORD_RESET_COLLECTION,
 } from './infra/token-repository.js';
 import { createUserRepository, USERS_COLLECTION } from './infra/user-repository.js';
@@ -78,6 +81,7 @@ export function createIdentityModule(
   const resetTokens = createTokenRepository(getDb, PASSWORD_RESET_COLLECTION);
   const throttles = createThrottleRepository(getDb);
   const loginCodes = createCodeRepository(getDb);
+  const inviteTokens = createTokenRepository(getDb, INVITE_COLLECTION);
 
   // Limits per hour. Proposed values, tuned in Phase 10.
   const hourly = (name: string, max: number) =>
@@ -123,6 +127,8 @@ export function createIdentityModule(
     destroyKey: (ownerId) => crypto.dataKeys.destroyUserKey(ownerId),
   });
 
+  const invites = createInviteService(deps, { inviteTokens });
+
   const module: AppModule = {
     name: 'identity',
     collections: [
@@ -133,6 +139,7 @@ export function createIdentityModule(
       EMAIL_VERIFICATION_COLLECTION,
       THROTTLES_COLLECTION,
       CONTACT_ADMIN_COLLECTION,
+      INVITE_COLLECTION,
     ],
     registerIndexes: async (db) => {
       await users.ensureIndexes(db);
@@ -142,6 +149,16 @@ export function createIdentityModule(
       await loginCodes.ensureIndexes(db);
       await throttles.ensureIndexes(db);
       await contactAdmin.ensureIndexes(db);
+      await inviteTokens.ensureIndexes(db);
+    },
+    registerJobs: (scheduler) => {
+      scheduler.register({
+        name: 'identity.purgeInvites',
+        schedule: { dailyAtSast: '03:15' },
+        run: async () => {
+          await invites.purgeUnaccepted();
+        },
+      });
     },
     registerRoutes: (routers) => {
       registerPublicRoutes(routers.public, routeContext);
@@ -164,11 +181,15 @@ export function createIdentityModule(
       registerAdminRoutes(routers.admin, routeContext);
       registerAdminSearchRoutes(routers.admin, routeContext);
       registerAccountAdminRoutes(routers.admin, accountAdmin);
+      registerInviteAdminRoutes(routers.admin, invites);
+      registerAcceptRoute(routers.public, '/auth/accept-invite', 'landlord', invites);
+      registerAcceptRoute(routers.adminAuth, '/accept-invite', 'admin', invites);
     },
     registerSubscriptions: (bus) => {
-      bus.subscribe('LandlordDataDeleted', 'identity.onDeleted', (event) =>
-        accountAdmin.removeAccount(event.landlordUserId),
-      );
+      bus.subscribe('LandlordDataDeleted', 'identity.onDeleted', async (event) => {
+        await inviteTokens.deleteAllForUser(event.landlordUserId);
+        await accountAdmin.removeAccount(event.landlordUserId);
+      });
       bus.subscribe(
         'AvailabilityReminderDue',
         'identity.emailReminder',

@@ -45,6 +45,8 @@ export async function emailRoomFlagged(
     url: deps.adminAppUrl,
   };
   for (const userId of await deps.users.listActiveIdsByRole('admin')) {
+    // Field agents do not handle reports.
+    if ((await deps.users.findById(userId))?.staffRole === 'field_agent') continue;
     const profile = await deps.users.loadProfile(userId);
     const to = { userId, email: profile.email, name: profile.fullName };
     await deps.notifications.enqueue({ template: 'admin_room_flagged', to, data });

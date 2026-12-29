@@ -1,6 +1,6 @@
+import { signedInAdmin } from '../../../test-support/admin.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ListingDto } from '../../../shared/index.js';
-import { STRONG_PASSWORD } from '../../../test-support/app-harness.js';
 import {
   addPhotos,
   approveDirectly,
@@ -145,17 +145,7 @@ describe('creating and saving a draft (FR-L2, FR-L3)', () => {
   it('is for signed-in landlords only', async () => {
     expect((await env.h.get('/api/me/listings')).status).toBe(401);
     expect((await env.h.post('/api/me/properties', {})).status).toBe(401);
-    const identity = env.h.running.composition.apis?.identity;
-    await identity?.createAdmin({
-      fullName: 'Listing Admin',
-      email: 'listing.admin@example.com',
-      password: STRONG_PASSWORD,
-    });
-    const first = await env.h.post('/api/admin/auth/login', {
-      email: 'listing.admin@example.com',
-      password: STRONG_PASSWORD,
-    });
-    const adminCookie = String(first.headers['set-cookie']).split(';')[0] ?? '';
+    const adminCookie = (await signedInAdmin(env.h)).cookie;
     expect((await env.h.get('/api/me/listings', { cookie: adminCookie })).status).toBe(403);
   });
 });

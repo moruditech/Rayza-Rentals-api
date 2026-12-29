@@ -1,5 +1,6 @@
 import { ObjectId, type Collection, type Db } from 'mongodb';
 import { AppError, type UserRole } from '../../../shared/index.js';
+import type { StaffRole } from '../../../shared/index.js';
 import {
   nameMatchesQuery,
   type BlindIndex,
@@ -9,12 +10,14 @@ import {
 
 export const USERS_COLLECTION = 'users';
 
-export type UserStatus = 'pending_email' | 'active' | 'deleted';
+export type UserStatus = 'pending_email' | 'active' | 'deleted' | 'invited' | 'disabled';
 
 interface UserDoc {
   _id: ObjectId;
   role: UserRole;
   status: UserStatus;
+  /** Administrators only. Absent on accounts made before roles: those are super administrators. */
+  staffRole?: StaffRole;
   /** Personal fields are stored only as ciphertext (D-24). */
   fullName: Buffer;
   email: Buffer;
@@ -30,7 +33,8 @@ interface UserDoc {
   emailVerifiedAt?: Date;
   /** The person turned on a code by email at sign-in. */
   twoStep?: boolean;
-  consents: { termsVersion: string; privacyVersion: string; acceptedAt: Date };
+  /** Absent until an invited person accepts. */
+  consents?: { termsVersion: string; privacyVersion: string; acceptedAt: Date };
   /** Recovery email changes made by an administrator (FR-A8). */
   emailChanges?: Array<{ at: Date; adminId: string; method: string; reason: Buffer }>;
   createdAt: Date;
@@ -42,6 +46,8 @@ export interface UserRecord {
   id: string;
   role: UserRole;
   status: UserStatus;
+  /** Null for landlords. */
+  staffRole: StaffRole | null;
   passwordHash: string;
   emailVerifiedAt: Date | undefined;
   twoStep: boolean;
@@ -61,8 +67,11 @@ export interface NewUser {
   mobile?: string | undefined;
   whatsappNumber?: string | undefined;
   passwordHash: string;
-  consents: { termsVersion: string; privacyVersion: string; acceptedAt: Date };
+  consents?: { termsVersion: string; privacyVersion: string; acceptedAt: Date };
   emailVerified: boolean;
+  /** Made by someone else: the person still has to set a password from the emailed link. */
+  invited?: boolean;
+  staffRole?: StaffRole;
 }
 
 export interface ProfileChanges {
@@ -84,6 +93,21 @@ export interface UserRepository {
   findByEmail(email: string): Promise<UserRecord | null>;
   findByMobile(e164: string): Promise<UserRecord | null>;
   findById(id: string): Promise<UserRecord | null>;
+  listStaff(): Promise<UserRecord[]>;
+  setStaff(
+    id: string,
+    changes: { staffRole?: StaffRole | undefined; status?: UserStatus | undefined },
+    now: Date,
+  ): Promise<void>;
+  /** An invited person set a password: the address is theirs and the account works. */
+  acceptInvite(
+    id: string,
+    passwordHash: string,
+    consents: NewUser['consents'],
+    now: Date,
+  ): Promise<void>;
+  /** Landlord accounts made by staff before this time and still not accepted. */
+  listInvitedLandlords(createdBefore: Date): Promise<string[]>;
   listActiveIdsByRole(role: UserRole): Promise<string[]>;
   /** Landlords whose name matches, at most 20 (Implementation Plan 8.5). */
   searchByName(query: string): Promise<string[]>;
@@ -139,6 +163,7 @@ export function createUserRepository(deps: Deps): UserRepository {
     id: doc._id.toHexString(),
     role: doc.role,
     status: doc.status,
+    staffRole: doc.role === 'admin' ? (doc.staffRole ?? 'super_admin') : null,
     passwordHash: doc.passwordHash,
     emailVerifiedAt: doc.emailVerifiedAt,
     twoStep: doc.twoStep === true,
@@ -165,7 +190,8 @@ export function createUserRepository(deps: Deps): UserRepository {
       const doc: UserDoc = {
         _id: id,
         role: user.role,
-        status: user.emailVerified ? 'active' : 'pending_email',
+        status: user.invited ? 'invited' : user.emailVerified ? 'active' : 'pending_email',
+        ...(user.staffRole === undefined ? {} : { staffRole: user.staffRole }),
         fullName,
         email,
         ...(mobile === undefined ? {} : { mobile }),
@@ -176,7 +202,7 @@ export function createUserRepository(deps: Deps): UserRepository {
         passwordHash: user.passwordHash,
         passwordChangedAt: now,
         ...(user.emailVerified ? { emailVerifiedAt: now } : {}),
-        consents: user.consents,
+        ...(user.consents === undefined ? {} : { consents: user.consents }),
         createdAt: now,
         updatedAt: now,
       };
@@ -192,6 +218,48 @@ export function createUserRepository(deps: Deps): UserRepository {
 
     findByEmail: (email) => findOneByIdx({ emailIdx: deps.blindIndex.email(email) }),
     findByMobile: (e164) => findOneByIdx({ mobileIdx: deps.blindIndex.mobile(e164) }),
+
+    listStaff: async () => (await users().find({ role: 'admin' }).toArray()).map(toRecord),
+
+    setStaff: async (id, changes, now) => {
+      await users().updateOne(
+        { _id: new ObjectId(id), role: 'admin' },
+        {
+          $set: {
+            updatedAt: now,
+            ...(changes.staffRole === undefined ? {} : { staffRole: changes.staffRole }),
+            ...(changes.status === undefined ? {} : { status: changes.status }),
+          },
+        },
+      );
+    },
+
+    acceptInvite: async (id, passwordHash, consents, now) => {
+      await users().updateOne(
+        { _id: new ObjectId(id), status: 'invited' },
+        {
+          $set: {
+            status: 'active',
+            passwordHash,
+            passwordChangedAt: now,
+            emailVerifiedAt: now,
+            updatedAt: now,
+            ...(consents === undefined ? {} : { consents }),
+          },
+        },
+      );
+    },
+
+    listInvitedLandlords: async (createdBefore) =>
+      (
+        await users()
+          .find(
+            { role: 'landlord', status: 'invited', createdAt: { $lte: createdBefore } },
+            { projection: { _id: 1 } },
+          )
+          .limit(200)
+          .toArray()
+      ).map((doc) => doc._id.toHexString()),
 
     listActiveIdsByRole: async (role) => {
       const docs = await users()

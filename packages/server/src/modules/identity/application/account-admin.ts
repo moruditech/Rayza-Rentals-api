@@ -58,7 +58,11 @@ export function createAccountAdminService(
       input: { email: string; reason: string; identityCheck: string },
     ): Promise<void> => {
       if (deps.appUrl === null) throw new AppError('FEATURE_UNAVAILABLE');
-      await landlord(userId);
+      if ((await landlord(userId)).status === 'invited') {
+        throw new AppError('CONFLICT', {
+          message: 'This account is not confirmed yet. Delete it and create it again.',
+        });
+      }
       const old = await recipient(userId);
       const now = deps.clock.now();
       try {

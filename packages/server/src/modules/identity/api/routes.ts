@@ -205,12 +205,7 @@ export function registerAdminAuthRoutes(router: Router, context: RouteContext): 
   router.post('/login', async (req, res) => {
     const input = adminLoginSchema.parse(req.body ?? {});
     const result = await withRetryAfter(res, () => adminLogin(deps, input, req.clientIp));
-    if (result.twoStep) {
-      res.json({ twoStep: true, challenge: result.challenge });
-      return;
-    }
-    setSessionCookie(res, result, secureCookies, deps.clock.now().getTime(), 'admin');
-    res.json({ twoStep: false });
+    res.json(result);
   });
 
   router.post('/login/code', async (req, res) => {
@@ -235,8 +230,6 @@ export function registerAdminAuthRoutes(router: Router, context: RouteContext): 
 
 /** /api/admin/me: the signed-in administrator. Mounted behind requireAdmin. */
 export function registerAdminRoutes(router: Router, context: RouteContext): void {
-  registerTwoStepRoutes(router, '/security/two-step', context);
-
   router.get('/me', async (req, res) => {
     const auth = requireAuth(req);
     res.json(await getAccount(context.deps, auth.userId, auth.role));

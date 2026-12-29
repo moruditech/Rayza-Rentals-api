@@ -1,0 +1,43 @@
+import type { StaffRole } from '../../../shared/index.js';
+
+/**
+ * What each role may call under /api/admin. A super administrator may call everything. A route that is not
+ * listed here is for super administrators only, so a new route is closed until someone opens it.
+ */
+const REVIEWER: readonly StaffRole[] = ['reviewer'];
+const AGENT: readonly StaffRole[] = ['field_agent'];
+const BOTH: readonly StaffRole[] = ['reviewer', 'field_agent'];
+
+const RULES: ReadonlyArray<[method: string, path: RegExp, roles: readonly StaffRole[]]> = [
+  ['GET', /^\/me$/, BOTH],
+  ['GET', /^\/stats$/, BOTH],
+  ['GET', /^\/system\/status$/, BOTH],
+  ['GET', /^\/landlords\/search$/, BOTH],
+  ['GET', /^\/landlords\/[^/]+$/, BOTH],
+  ['GET', /^\/landlords\/[^/]+\/rooms$/, BOTH],
+  ['POST', /^\/landlords$/, AGENT],
+  ['POST', /^\/landlords\/[^/]+\/invite$/, AGENT],
+  // Field agents see visit requests only. The verification routes filter them.
+  ['GET', /^\/verifications$/, BOTH],
+  ['POST', /^\/verifications\/[^/]+\/decision$/, BOTH],
+  ['POST', /^\/verifications\/[^/]+\/documents\/[^/]+\/link$/, REVIEWER],
+  ['GET', /^\/verifications\/[^/]+\/documents\/[^/]+$/, REVIEWER],
+  ['GET', /^\/listings\/queue$/, REVIEWER],
+  ['POST', /^\/listings\/[^/]+\/(decision|number-confirmed)$/, REVIEWER],
+  ['POST', /^\/listings\/[^/]+\/visit$/, BOTH],
+  ['GET', /^\/reports$/, REVIEWER],
+  ['POST', /^\/reports\/[^/]+\/action$/, REVIEWER],
+  ['GET', /^\/report-summary$/, REVIEWER],
+];
+
+/** `path` is relative to /api/admin. */
+export function staffMayCall(role: StaffRole, method: string, path: string): boolean {
+  if (role === 'super_admin') return true;
+  const clean = path.length > 1 ? path.replace(/\/$/, '') : path;
+  const verb = method === 'HEAD' ? 'GET' : method;
+  // Express matches paths without regard to case.
+  return RULES.some(
+    ([m, pattern, roles]) =>
+      m === verb && pattern.test(clean.toLowerCase()) && roles.includes(role),
+  );
+}
