@@ -31,6 +31,7 @@ export function toListingDto(
       width: photo.width,
       height: photo.height,
     })),
+    changesPending: record.changesSubmittedAt !== null,
     expiresAt: record.expiresAt?.toISOString() ?? null,
     reviewNote: record.reviewNote,
     freeFrom: record.status === 'rented' ? record.freeFrom : null,

@@ -22,15 +22,15 @@ export interface MediaApi {
    * Throws FEATURE_UNAVAILABLE when storage is not configured, and VALIDATION_FAILED or PAYLOAD_TOO_LARGE for a bad file.
    */
   storePhoto(input: { listingId: string; bytes: Buffer }): Promise<StoredPhoto>;
-  /** Removes stored images. Best effort: a failure is logged, not raised. */
-  deletePhoto(photo: { thumbKey: string; displayKey: string }): Promise<void>;
+  /** Removes stored images. Best effort: a failure is logged and returns false. */
+  deletePhoto(photo: { thumbKey: string; displayKey: string }): Promise<boolean>;
   /**
    * Makes the 1200 by 630 share image from a stored photo and returns its key (FR-T6).
    * Returns null if it could not be made: the page then shows the photo itself.
    */
   createShareImage(input: { listingId: string; coverKey: string }): Promise<string | null>;
-  /** Removes one stored public file. Best effort. */
-  deleteKey(key: string): Promise<void>;
+  /** Removes one stored public file. Best effort, like deletePhoto. */
+  deleteKey(key: string): Promise<boolean>;
   /** URL of a stored image, or null when ASSETS_URL is not set (a placeholder is shown). */
   publicUrl(key: string): string | null;
 }
@@ -72,13 +72,16 @@ export function createMediaService(deps: {
     },
 
     deletePhoto: async (photo) => {
+      let done = true;
       for (const key of [photo.thumbKey, photo.displayKey]) {
         try {
           await storage.publicBucket.delete(key);
         } catch (error) {
           logger.warn('Could not delete a stored photo', { key, error });
+          done = false;
         }
       }
+      return done;
     },
 
     createShareImage: async ({ listingId, coverKey }) => {
@@ -100,8 +103,10 @@ export function createMediaService(deps: {
     deleteKey: async (key) => {
       try {
         await storage.publicBucket.delete(key);
+        return true;
       } catch (error) {
         logger.warn('Could not delete a stored file', { key, error });
+        return false;
       }
     },
 

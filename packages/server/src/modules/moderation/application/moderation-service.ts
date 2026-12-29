@@ -58,6 +58,21 @@ export function createModerationService(deps: ModerationDeps) {
     });
   }
 
+  /** A blocked number on a room that is about to be reviewed is reported to the reviewer. */
+  async function reportBlockedNumber(event: {
+    listingId: string;
+    landlordUserId: string;
+  }): Promise<void> {
+    for (const number of await rooms.contactNumbers(event.listingId)) {
+      if (!(await deps.blocklist.has('mobile', number))) continue;
+      await reports.add(
+        { kind: 'blocklist', listingId: event.listingId, landlordUserId: event.landlordUserId },
+        deps.clock.now(),
+      );
+      return;
+    }
+  }
+
   return {
     report: async (
       slug: string,
@@ -224,21 +239,11 @@ export function createModerationService(deps: ModerationDeps) {
           now,
         );
       }
-      if (event.to !== 'pending_review') return;
-      for (const number of await rooms.contactNumbers(event.listingId)) {
-        if (await deps.blocklist.has('mobile', number)) {
-          await reports.add(
-            {
-              kind: 'blocklist',
-              listingId: event.listingId,
-              landlordUserId: event.landlordUserId,
-            },
-            now,
-          );
-          return;
-        }
-      }
+      if (event.to === 'pending_review') await reportBlockedNumber(event);
     },
+
+    onChangesSubmitted: (event: { listingId: string; landlordUserId: string }): Promise<void> =>
+      reportBlockedNumber(event),
 
     onAccountVerified: async (event: { userId: string; email: string }): Promise<void> => {
       if (!(await deps.blocklist.has('email', event.email))) return;

@@ -166,6 +166,21 @@ export const listingCompleteSchema = listingFields.extend({
   }),
 });
 
+export const MAX_SAVED_LOOKUP = 50;
+
+/** `?slugs=a,b,c` */
+export const savedListingsSchema = z.object({
+  slugs: z
+    .string()
+    .transform((value) => value.split(',').filter(Boolean))
+    .pipe(z.array(z.string().max(120)).min(1).max(MAX_SAVED_LOOKUP)),
+});
+
+export const numberConfirmSchema = z.object({
+  channel: z.enum(['mobile', 'whatsapp']),
+  number: z.string().min(1).max(20),
+});
+
 export const photoOrderSchema = z.object({
   photoIds: z.array(z.string().min(1).max(64)).min(1).max(MAX_PHOTOS),
 });
@@ -198,6 +213,8 @@ export interface ListingDto {
   terms: ListingTerms;
   availableFrom: string | null;
   photos: PhotoDto[];
+  /** Changes to a published room wait for review. Tenants still see the approved version. */
+  changesPending: boolean;
   expiresAt: string | null;
   /** Shown to the landlord after a rejection or a request for changes (FR-L5). */
   reviewNote: string | null;

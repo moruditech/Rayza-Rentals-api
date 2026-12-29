@@ -74,6 +74,43 @@ interface ListingDoc {
   updatedAt: Date;
   /** Soft deletion (DR-4). */
   deletedAt?: Date;
+  /** What tenants keep seeing while changes to a published room wait for review. */
+  approved?: ApprovedDoc;
+  /** Set while such changes wait. The status does not change, so the room stays live. */
+  changesSubmittedAt?: Date;
+  /** When the images of a removed room were deleted. Their hashes stay. */
+  photosPurgedAt?: Date;
+}
+
+/** The values an administrator last approved, of the fields that need review. */
+interface ApprovedDoc {
+  propertyId: ObjectId;
+  areaId: ObjectId;
+  areaName: string;
+  townName: string;
+  rentCents?: number;
+  photos: PhotoRecord[];
+  visited: boolean;
+  publicLocation: { lat: number; lng: number } | null;
+  /** Encrypted ApprovedPrivate. */
+  private: Buffer;
+}
+
+export interface ApprovedRecord {
+  propertyId: string;
+  areaId: string;
+  areaName: string;
+  townName: string;
+  rentCents: number | null;
+  photos: PhotoRecord[];
+  visited: boolean;
+  publicLocation: { lat: number; lng: number } | null;
+}
+
+export interface ApprovedPrivate {
+  mobile: string | null;
+  whatsappNumber: string | null;
+  exactAddress: string;
 }
 
 export interface ListingRecord {
@@ -109,6 +146,8 @@ export interface ListingRecord {
   freeFrom: string | null;
   createdAt: Date;
   updatedAt: Date;
+  approved: ApprovedRecord | null;
+  changesSubmittedAt: Date | null;
 }
 
 export interface NewListing {
@@ -151,7 +190,9 @@ export interface StatusChange {
     publishedAt?: Date;
     lastConfirmedAvailableAt?: Date;
   };
-  unset?: Array<'reviewNote' | 'expiresAt' | 'reviewOnRelist' | 'freeFrom'>;
+  unset?: Array<
+    'reviewNote' | 'expiresAt' | 'reviewOnRelist' | 'freeFrom' | 'changesSubmittedAt'
+  >;
 }
 
 /** A listing that went back to review, with the status it had before. */
@@ -199,6 +240,37 @@ export interface ListingRepository {
     now: Date,
   ): Promise<ListingRecord | null>;
   softDelete(landlordUserId: string, id: string, now: Date): Promise<ListingRecord | null>;
+
+  // Approved versions of published rooms.
+  /** Keeps the current review fields as the approved ones, unless some are kept already or the room was never published. */
+  keepApproved(
+    id: string,
+    property: { exactAddress: string; publicLocation: { lat: number; lng: number } | null },
+  ): Promise<void>;
+  readApprovedPrivate(id: string): Promise<ApprovedPrivate | null>;
+  /** The numbers tenants are given: the approved ones while there are any. */
+  readPublicContact(
+    id: string,
+  ): Promise<{ mobile: string | null; whatsappNumber: string | null } | null>;
+  setChangesPending(id: string, now: Date): Promise<void>;
+  setApprovedRent(id: string, rentCents: number): Promise<void>;
+  clearApproved(id: string): Promise<void>;
+  /** Approves waiting changes, only if the room is still the version the administrator saw. */
+  approveChanges(id: string, seenUpdatedAt: Date, now: Date): Promise<ListingRecord | null>;
+  /**
+   * Puts the approved values back and records why. Numbers belong to the account, so a refused number stays on the
+   * room but tenants keep the approved one.
+   */
+  rejectChanges(
+    id: string,
+    seenUpdatedAt: Date,
+    reason: string,
+    now: Date,
+  ): Promise<ListingRecord | null>;
+  /** Removed rooms whose images are still stored. */
+  findRemovedBefore(before: Date): Promise<ListingRecord[]>;
+  markPhotosPurged(id: string, now: Date): Promise<void>;
+
   /** Administrator views: oldest submission first. */
   listPending(): Promise<ListingRecord[]>;
   findById(id: string): Promise<ListingRecord | null>;
@@ -256,17 +328,14 @@ export interface ListingRepository {
   // Reactions to other modules' events. All are safe to repeat (Architecture 3.3, Section 7.2).
   setTierForLandlord(landlordUserId: string, tier: VerificationTier, now: Date): Promise<number>;
   setCardNameForLandlord(landlordUserId: string, cardName: string, now: Date): Promise<number>;
-  /** Replaces the contact snapshot on every listing of the landlord, and returns live ones to review (D-09). */
+  /** Replaces the contact snapshot on every listing of the landlord (D-09). */
   setContactForLandlord(
     landlordUserId: string,
     contact: { mobile: string | null; whatsappNumber: string | null },
     now: Date,
-  ): Promise<{ returnedToReview: ReturnedToReview[] }>;
-  returnToReviewForProperty(
-    landlordUserId: string,
-    propertyId: string,
-    now: Date,
-  ): Promise<ReturnedToReview[]>;
+  ): Promise<void>;
+  /** Rented rooms of a changed property are reviewed before they are listed again. */
+  reviewRentedForProperty(landlordUserId: string, propertyId: string, now: Date): Promise<void>;
   /** Copies the landlord's current name, numbers and tier onto one listing (at submission). */
   refreshSnapshot(
     landlordUserId: string,
@@ -310,9 +379,6 @@ const publicFilter = (now: Date): Filter<ListingDoc> => ({
     { status: 'rented', freeFrom: { $gte: sastDate(now) }, reviewOnRelist: { $ne: true } },
   ],
 });
-
-/** Live statuses that go back to review when a review field changes (D-09). */
-const LIVE_STATUSES: ListingStatus[] = ['active', 'flagged', 'paused', 'expired'];
 
 export function createListingRepository(deps: {
   getDb: () => Db;
@@ -359,7 +425,30 @@ export function createListingRepository(deps: {
     freeFrom: doc.freeFrom ?? null,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
+    approved:
+      doc.approved === undefined
+        ? null
+        : {
+            propertyId: doc.approved.propertyId.toHexString(),
+            areaId: doc.approved.areaId.toHexString(),
+            areaName: doc.approved.areaName,
+            townName: doc.approved.townName,
+            rentCents: doc.approved.rentCents ?? null,
+            photos: doc.approved.photos,
+            visited: doc.approved.visited,
+            publicLocation: doc.approved.publicLocation,
+          },
+    changesSubmittedAt: doc.changesSubmittedAt ?? null,
   });
+
+  /** A room as tenants see it: approved values stand in for ones that wait for review. */
+  const toPublicRecord = (doc: ListingDoc): ListingRecord => {
+    const record = toRecord(doc);
+    const { approved } = record;
+    if (approved === null) return record;
+    const { publicLocation: _location, ...values } = approved;
+    return { ...record, ...values };
+  };
 
   const ownedFilter = (
     landlordUserId: string,
@@ -526,11 +615,19 @@ export function createListingRepository(deps: {
 
     listPending: async () => {
       const docs = await listings()
-        .find({ status: 'pending_review', deletedAt: { $exists: false } })
-        .sort({ submittedAt: 1, _id: 1 })
-        .limit(50)
+        .find({
+          $or: [{ status: 'pending_review' }, { changesSubmittedAt: { $exists: true } }],
+          deletedAt: { $exists: false },
+        })
+        .limit(200)
         .toArray();
-      return docs.map(toRecord);
+      // Oldest first, whichever way the room got here.
+      const since = (doc: ListingDoc) =>
+        (doc.changesSubmittedAt ?? doc.submittedAt ?? doc.createdAt).getTime();
+      return docs
+        .sort((a, b) => since(a) - since(b))
+        .slice(0, 50)
+        .map(toRecord);
     },
 
     findById: async (id) => {
@@ -594,6 +691,14 @@ export function createListingRepository(deps: {
         { _id: new ObjectId(id), deletedAt: { $exists: false } },
         { $set: { visited: true, updatedAt: now } },
       );
+      // The visit counts for the approved version too, if it is the same property.
+      await listings().updateOne(
+        {
+          _id: new ObjectId(id),
+          $expr: { $eq: ['$approved.propertyId', '$propertyId'] },
+        },
+        { $set: { 'approved.visited': true } },
+      );
       return result.matchedCount === 1;
     },
 
@@ -613,17 +718,18 @@ export function createListingRepository(deps: {
               publishedAt: 1,
               createdAt: 1,
               updatedAt: 1,
+              approved: 1,
             },
           })
           .toArray()
       ).map((doc) => ({
         id: doc._id.toHexString(),
         slug: doc.slug,
-        areaId: doc.areaId.toHexString(),
-        rentCents: doc.rentCents ?? 0,
+        areaId: (doc.approved?.areaId ?? doc.areaId).toHexString(),
+        rentCents: (doc.approved === undefined ? doc.rentCents : doc.approved.rentCents) ?? 0,
         roomType: doc.roomType ?? null,
         terms: doc.terms,
-        visited: doc.visited === true || doc.tier === 'visited',
+        visited: (doc.approved?.visited ?? doc.visited) === true || doc.tier === 'visited',
         confirmedAt: (doc.lastConfirmedAvailableAt ?? doc.publishedAt ?? doc.createdAt).getTime(),
         updatedAt: doc.updatedAt,
       })),
@@ -633,19 +739,19 @@ export function createListingRepository(deps: {
         .find({ ...publicFilter(now), _id: { $in: ids.map((id) => new ObjectId(id)) } })
         .toArray();
       const byId = new Map<string, ListingRecord>(
-        docs.map((doc) => [doc._id.toHexString(), toRecord(doc)]),
+        docs.map((doc) => [doc._id.toHexString(), toPublicRecord(doc)]),
       );
       return ids.flatMap((id) => byId.get(id) ?? []);
     },
 
     findPublicBySlug: async (slug, now) => {
       const doc = await listings().findOne({ slug, ...publicFilter(now) });
-      return doc === null ? null : toRecord(doc);
+      return doc === null ? null : toPublicRecord(doc);
     },
 
     findRentedBySlug: async (slug) => {
       const doc = await listings().findOne({ slug, ...shown, status: 'rented' });
-      return doc === null ? null : toRecord(doc);
+      return doc === null ? null : toPublicRecord(doc);
     },
 
     setFreeFrom: async (landlordUserId, id, freeFrom, now) => {
@@ -738,7 +844,16 @@ export function createListingRepository(deps: {
           { $group: { _id: '$status', count: { $sum: 1 } } },
         ])
         .toArray();
-      return Object.fromEntries(rows.map((row) => [row._id, row.count]));
+      const counts: Partial<Record<ListingStatus, number>> = Object.fromEntries(
+        rows.map((row) => [row._id, row.count]),
+      );
+      const changes = await listings().countDocuments({
+        status: { $ne: 'pending_review' },
+        changesSubmittedAt: { $exists: true },
+        deletedAt: { $exists: false },
+      });
+      if (changes > 0) counts.pending_review = (counts.pending_review ?? 0) + changes;
+      return counts;
     },
 
     allForLandlord: async (landlordUserId) =>
@@ -777,36 +892,28 @@ export function createListingRepository(deps: {
     },
 
     setContactForLandlord: async (landlordUserId, contact, now) => {
-      const returned: ReturnedToReview[] = [];
       for await (const doc of listings().find({ landlordUserId, deletedAt: { $exists: false } })) {
         const encrypted = await deps.cipher.encryptJson(
           contact,
           landlordUserId,
           ctx('contact', doc._id),
         );
-        const live = LIVE_STATUSES.includes(doc.status);
-        const updated = await listings().findOneAndUpdate(
+        await listings().updateOne(
           { _id: doc._id },
           {
             $set: {
               contact: encrypted,
               updatedAt: now,
-              ...(live ? { status: 'pending_review' as const } : {}),
               ...(doc.status === 'rented' ? { reviewOnRelist: true } : {}),
             },
             // Coming soon would publish the new numbers before review.
             ...(doc.status === 'rented' ? { $unset: { freeFrom: '' as const } } : {}),
           },
-          { returnDocument: 'after' },
         );
-        if (live && updated !== null)
-          returned.push({ record: toRecord(updated), from: doc.status });
       }
-      return { returnedToReview: returned };
     },
 
-    returnToReviewForProperty: async (landlordUserId, propertyId, now) => {
-      const returned: ReturnedToReview[] = [];
+    reviewRentedForProperty: async (landlordUserId, propertyId, now) => {
       await listings().updateMany(
         {
           landlordUserId,
@@ -816,21 +923,143 @@ export function createListingRepository(deps: {
         },
         { $set: { reviewOnRelist: true, updatedAt: now }, $unset: { freeFrom: '' as const } },
       );
-      const filter = {
-        landlordUserId,
-        propertyId: new ObjectId(propertyId),
-        deletedAt: { $exists: false },
-        status: { $in: LIVE_STATUSES },
+    },
+
+    keepApproved: async (id, property) => {
+      const doc = await listings().findOne({
+        _id: new ObjectId(id),
+        publishedAt: { $exists: true },
+        approved: { $exists: false },
+      });
+      if (doc === null) return;
+      const contact = await deps.cipher.decryptJson<{
+        mobile: string | null;
+        whatsappNumber: string | null;
+      }>(doc.contact, ctx('contact', doc._id));
+      const approved: ApprovedDoc = {
+        propertyId: doc.propertyId,
+        areaId: doc.areaId,
+        areaName: doc.areaName,
+        townName: doc.townName,
+        ...(doc.rentCents === undefined ? {} : { rentCents: doc.rentCents }),
+        photos: doc.photos,
+        visited: doc.visited ?? false,
+        publicLocation: property.publicLocation,
+        private: await deps.cipher.encryptJson(
+          { ...contact, exactAddress: property.exactAddress },
+          doc.landlordUserId,
+          ctx('approved', doc._id),
+        ),
       };
-      for await (const doc of listings().find(filter)) {
-        const updated = await listings().findOneAndUpdate(
-          { _id: doc._id, status: doc.status },
-          { $set: { status: 'pending_review', updatedAt: now } },
-          { returnDocument: 'after' },
-        );
-        if (updated !== null) returned.push({ record: toRecord(updated), from: doc.status });
-      }
-      return returned;
+      await listings().updateOne(
+        { _id: doc._id, approved: { $exists: false } },
+        { $set: { approved } },
+      );
+    },
+
+    readApprovedPrivate: async (id) => {
+      const doc = await listings().findOne({ _id: new ObjectId(id) });
+      if (doc?.approved === undefined) return null;
+      return deps.cipher.decryptJson<ApprovedPrivate>(
+        doc.approved.private,
+        ctx('approved', doc._id),
+      );
+    },
+
+    readPublicContact: async (id) => {
+      const doc = await listings().findOne({ _id: new ObjectId(id) });
+      if (doc === null) return null;
+      const { mobile, whatsappNumber } =
+        doc.approved === undefined
+          ? await deps.cipher.decryptJson<ApprovedPrivate>(doc.contact, ctx('contact', doc._id))
+          : await deps.cipher.decryptJson<ApprovedPrivate>(
+              doc.approved.private,
+              ctx('approved', doc._id),
+            );
+      return { mobile, whatsappNumber };
+    },
+
+    setChangesPending: async (id, now) => {
+      await listings().updateOne(
+        { _id: new ObjectId(id) },
+        { $set: { changesSubmittedAt: now, updatedAt: now }, $unset: { reviewNote: '' } },
+      );
+    },
+
+    setApprovedRent: async (id, rentCents) => {
+      await listings().updateOne(
+        { _id: new ObjectId(id), approved: { $exists: true } },
+        { $set: { 'approved.rentCents': rentCents } },
+      );
+    },
+
+    clearApproved: async (id) => {
+      await listings().updateOne(
+        { _id: new ObjectId(id) },
+        { $unset: { approved: '', changesSubmittedAt: '' } },
+      );
+    },
+
+    approveChanges: (id, seenUpdatedAt, now) =>
+      updateOne(
+        {
+          _id: new ObjectId(id),
+          changesSubmittedAt: { $exists: true },
+          updatedAt: seenUpdatedAt,
+          deletedAt: { $exists: false },
+        },
+        {
+          $set: { updatedAt: now },
+          $unset: { approved: '', changesSubmittedAt: '', reviewNote: '' },
+        },
+      ),
+
+    rejectChanges: async (id, seenUpdatedAt, reason, now) => {
+      const filter = {
+        _id: new ObjectId(id),
+        changesSubmittedAt: { $exists: true },
+        updatedAt: seenUpdatedAt,
+        deletedAt: { $exists: false },
+      };
+      const doc = await listings().findOne(filter);
+      if (doc?.approved === undefined) return null;
+      const { approved } = doc;
+      const kept = await deps.cipher.decryptJson<ApprovedPrivate>(
+        approved.private,
+        ctx('approved', doc._id),
+      );
+      const current = await deps.cipher.decryptJson<ApprovedPrivate>(
+        doc.contact,
+        ctx('contact', doc._id),
+      );
+      const numbersDiffer =
+        kept.mobile !== current.mobile || kept.whatsappNumber !== current.whatsappNumber;
+      return updateOne(filter, {
+        $set: {
+          propertyId: approved.propertyId,
+          areaId: approved.areaId,
+          areaName: approved.areaName,
+          townName: approved.townName,
+          ...(approved.rentCents === undefined ? {} : { rentCents: approved.rentCents }),
+          photos: approved.photos,
+          visited: approved.visited,
+          reviewNote: reason,
+          updatedAt: now,
+        },
+        $unset: { changesSubmittedAt: '', ...(numbersDiffer ? {} : { approved: '' as const }) },
+      });
+    },
+
+    findRemovedBefore: async (before) =>
+      (
+        await listings()
+          .find({ deletedAt: { $lte: before }, photosPurgedAt: { $exists: false } })
+          .limit(200)
+          .toArray()
+      ).map(toRecord),
+
+    markPhotosPurged: async (id, now) => {
+      await listings().updateOne({ _id: new ObjectId(id) }, { $set: { photosPurgedAt: now } });
     },
 
     refreshSnapshot: async (landlordUserId, id, snapshot, now) => {

@@ -4,8 +4,10 @@ import type { EventBus } from '../../../platform/events/index.js';
 import type { AuditApi } from '../../audit/index.js';
 import { isPublicTier } from '../domain/tiers.js';
 import type {
+  ConfirmedNumbers,
   LandlordContact,
   LandlordProfile,
+  NumberChannel,
   ProfileRepository,
 } from '../infra/profile-repository.js';
 
@@ -28,6 +30,11 @@ export interface LandlordsApi {
   /** The numbers shown to tenants through the WhatsApp and Call buttons. */
   getContact(userId: string): Promise<LandlordContact | null>;
   updateDisplayName(userId: string, displayName: string): Promise<void>;
+  confirmedNumbers(userId: string): Promise<ConfirmedNumbers>;
+  /** Records that the landlord was reached on this number. False if it is no longer theirs. */
+  confirmNumber(userId: string, channel: NumberChannel, number: string): Promise<boolean>;
+  /** Whether another landlord uses this as a WhatsApp number. */
+  hasWhatsappNumber(number: string, exceptUserId: string): Promise<boolean>;
   updateContact(
     userId: string,
     contact: { mobile?: string | undefined; whatsappNumber?: string | null | undefined },
@@ -64,6 +71,12 @@ export function createLandlordsService(deps: {
     },
 
     getContact: (userId) => repository.getContact(userId),
+
+    confirmedNumbers: (userId) => repository.confirmedNumbers(userId),
+    confirmNumber: (userId, channel, number) =>
+      repository.confirmNumber(userId, channel, number, deps.clock.now()),
+    hasWhatsappNumber: (number, exceptUserId) =>
+      repository.hasWhatsappNumber(number, exceptUserId),
 
     updateDisplayName: async (userId, displayName) => {
       if (!(await repository.setDisplayName(userId, displayName, deps.clock.now()))) return;

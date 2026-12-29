@@ -1,5 +1,10 @@
 import type { Request, Router } from 'express';
-import { AppError, listingDecisionSchema, objectIdSchema } from '../../../shared/index.js';
+import {
+  AppError,
+  listingDecisionSchema,
+  numberConfirmSchema,
+  objectIdSchema,
+} from '../../../shared/index.js';
 import type { ReviewService } from '../application/review-service.js';
 
 function adminId(req: Request): string {
@@ -20,6 +25,17 @@ export function registerAdminListingRoutes(router: Router, review: ReviewService
       input.decision,
       input.reason ?? '',
       new Date(input.seenUpdatedAt),
+    );
+    res.status(204).end();
+  });
+
+  router.post('/listings/:id/number-confirmed', async (req, res) => {
+    const input = numberConfirmSchema.parse(req.body ?? {});
+    await review.confirmNumber(
+      adminId(req),
+      objectIdSchema.parse(req.params['id']),
+      input.channel,
+      input.number,
     );
     res.status(204).end();
   });

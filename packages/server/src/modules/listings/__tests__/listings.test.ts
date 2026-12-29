@@ -446,11 +446,18 @@ describe('edit-to-review rule (D-09, SDD 6.3)', () => {
     return { listingId, propertyId };
   }
 
-  it('returns a live listing to review when the rent changes', async () => {
+  it('keeps a live listing up while a higher rent waits for review', async () => {
     const { cookie } = await signedInLandlord(env.h);
     const { listingId } = await liveListing(cookie);
-    const response = await patch(cookie, listingId, { rentCents: 95_000 });
-    expect(body<ListingDto>(response).status).toBe('pending_review');
+    const response = body<ListingDto>(await patch(cookie, listingId, { rentCents: 95_000 }));
+    expect(response).toMatchObject({ status: 'active', changesPending: true });
+  });
+
+  it('shows a lower rent at once', async () => {
+    const { cookie } = await signedInLandlord(env.h);
+    const { listingId } = await liveListing(cookie);
+    const response = body<ListingDto>(await patch(cookie, listingId, { rentCents: 85_000 }));
+    expect(response).toMatchObject({ status: 'active', changesPending: false });
   });
 
   it('applies other edits straight away, and an edit that changes nothing does nothing', async () => {
@@ -466,11 +473,11 @@ describe('edit-to-review rule (D-09, SDD 6.3)', () => {
       { rentCents: 90_000 },
     ]) {
       const response = await patch(cookie, listingId, change);
-      expect(body<ListingDto>(response).status, JSON.stringify(change)).toBe('active');
+      expect(body<ListingDto>(response).changesPending, JSON.stringify(change)).toBe(false);
     }
   });
 
-  it('returns a live listing to review when a photo is added or removed, but not when photos are reordered', async () => {
+  it('queues a live listing for review when a photo is added or removed, but not when photos are reordered', async () => {
     const { cookie } = await signedInLandlord(env.h);
     const first = await liveListing(cookie);
     const photos = body<ListingDto>(await get(cookie, first.listingId)).photos.map(
@@ -484,29 +491,30 @@ describe('edit-to-review rule (D-09, SDD 6.3)', () => {
     expect(body<ListingDto>(reorder).status).toBe('active');
 
     await addPhotos(env.h, cookie, first.listingId, 1);
-    expect(await statusOf(first.listingId)).toBe('pending_review');
+    expect(body<ListingDto>(await get(cookie, first.listingId)).changesPending).toBe(true);
 
     const second = await liveListing(cookie);
     const firstPhoto = body<ListingDto>(await get(cookie, second.listingId)).photos[0]?.id ?? '';
     await env.h.delete(`/api/me/listings/${second.listingId}/photos/${firstPhoto}`, { cookie });
-    expect(await statusOf(second.listingId)).toBe('pending_review');
+    expect(body<ListingDto>(await get(cookie, second.listingId)).changesPending).toBe(true);
   });
 
   it('applies the rule to paused listings too, so a paused listing cannot be changed and quietly resumed', async () => {
     const { cookie } = await signedInLandlord(env.h);
     const { listingId } = await liveListing(cookie);
     await act(cookie, listingId, 'pause');
-    expect(body<ListingDto>(await patch(cookie, listingId, { rentCents: 99_000 })).status).toBe(
-      'pending_review',
-    );
+    expect(body<ListingDto>(await patch(cookie, listingId, { rentCents: 99_000 }))).toMatchObject({
+      status: 'paused',
+      changesPending: true,
+    });
   });
 
-  it('returns a live listing to review when it moves to another property', async () => {
+  it('queues a live listing for review when it moves to another property', async () => {
     const { cookie } = await signedInLandlord(env.h);
     const { listingId } = await liveListing(cookie);
     const other = await createProperty(env.h, cookie, env.otherAreaId);
     const response = body<ListingDto>(await patch(cookie, listingId, { propertyId: other }));
-    expect(response.status).toBe('pending_review');
+    expect(response).toMatchObject({ status: 'active', changesPending: true });
     expect(response.area).toMatchObject({ name: 'Reyno Ridge' });
   });
 
@@ -524,25 +532,17 @@ describe('edit-to-review rule (D-09, SDD 6.3)', () => {
 });
 
 describe('reacting to other modules (Architecture 3.3, 7.2)', () => {
-  it('returns live listings to review when the landlord changes a phone number (D-09)', async () => {
+  it('queues live listings for review when the landlord changes a phone number (D-09)', async () => {
     const { cookie } = await signedInLandlord(env.h, { mobile: '082 920 0001' });
     const { listingId } = await readyListing(env, cookie);
     await approveDirectly(env.h, listingId);
     const before = JSON.stringify((await listingDoc(env.h, listingId))?.['contact']);
 
-    const heard: Array<{ from: string; to: string }> = [];
-    env.h.running.composition.platform.events.subscribe(
-      'ListingStatusChanged',
-      'test.contact',
-      (event) => {
-        heard.push({ from: event.from, to: event.to });
-      },
-    );
     await env.h.patch('/api/me', { mobile: '083 920 0002' }, { cookie });
 
-    expect(await statusOf(listingId)).toBe('pending_review');
+    expect(await statusOf(listingId)).toBe('active');
+    expect((await listingDoc(env.h, listingId))?.['changesSubmittedAt']).toBeInstanceOf(Date);
     expect(JSON.stringify((await listingDoc(env.h, listingId))?.['contact'])).not.toBe(before);
-    expect(heard).toContainEqual({ from: 'active', to: 'pending_review' });
   });
 
   it('leaves drafts as drafts when numbers change, but still refreshes their snapshot', async () => {

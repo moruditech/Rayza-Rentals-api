@@ -85,7 +85,10 @@ export function createPublicService(deps: {
       landlordName: snapshot?.cardName ?? 'Landlord',
       shareImageUrl: record.shareImageKey === null ? null : url(record.shareImageKey),
       landmarks: property?.landmarks ?? null,
-      approximateLocation: property?.publicLocation ?? null,
+      approximateLocation:
+        record.approved === null
+          ? (property?.publicLocation ?? null)
+          : record.approved.publicLocation,
     };
   }
 
@@ -128,6 +131,10 @@ export function createPublicService(deps: {
 
     detail,
 
+    /** The saved rooms of one visitor in one request. Rooms that no longer exist are left out. */
+    saved: async (slugs: string[]): Promise<PublicListingDto[]> =>
+      (await Promise.all([...new Set(slugs)].map(detail))).filter((room) => room !== null),
+
     /** Resolves a public room for the analytics module, without decrypting anything. */
     resolve: async (slug: string) => {
       const record = await deps.listings.findPublicBySlug(slug, deps.clock.now());
@@ -152,7 +159,7 @@ export function createPublicService(deps: {
       if (record === null || record.status !== 'active') return null;
       const open = await deps.listings.findPublicBySlug(record.slug, deps.clock.now());
       if (open === null || deps.appUrl === null) return null;
-      return { areaName: record.areaName, url: `${deps.appUrl}/rooms/${record.slug}` };
+      return { areaName: open.areaName, url: `${deps.appUrl}/rooms/${record.slug}` };
     },
 
     /**
@@ -162,8 +169,9 @@ export function createPublicService(deps: {
     contactLink: async (slug: string, channel: ContactChannel) => {
       const record = await deps.listings.findPublicBySlug(slug, deps.clock.now());
       if (record === null) return null;
-      const { contact } = (await deps.listings.readSnapshot(record.id)) ?? {
-        contact: { mobile: null, whatsappNumber: null },
+      const contact = (await deps.listings.readPublicContact(record.id)) ?? {
+        mobile: null,
+        whatsappNumber: null,
       };
       const number =
         channel === 'call' ? contact.mobile : (contact.whatsappNumber ?? contact.mobile);

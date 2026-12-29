@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ListingDto } from './listings.js';
+import type { ListingDto, PhotoDto } from './listings.js';
 
 /** Verification documents (FR-L6, NFR-S5). Proposed limits. */
 export const MAX_DOCUMENTS = 4;
@@ -90,7 +90,27 @@ export interface SystemStatusDto {
   heldEmails: number;
 }
 
+export interface NumberCheckDto {
+  /** When an administrator last reached the landlord on it. */
+  confirmedAt: string | null;
+  otherAccount: boolean;
+  blocked: boolean;
+}
+
+/** What tenants still see of a room whose changes wait. */
+export interface ApprovedVersionDto {
+  rentCents: number | null;
+  areaName: string;
+  exactAddress: string;
+  mobile: string | null;
+  whatsappNumber: string | null;
+  photos: PhotoDto[];
+}
+
 export interface AdminListingDto extends ListingDto {
+  mobileCheck: NumberCheckDto | null;
+  whatsappCheck: NumberCheckDto | null;
+  previous: ApprovedVersionDto | null;
   landlordUserId: string;
   landlordName: string;
   mobile: string | null;

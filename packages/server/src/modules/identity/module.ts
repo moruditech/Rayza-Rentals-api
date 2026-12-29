@@ -42,6 +42,8 @@ import { createUserRepository, USERS_COLLECTION } from './infra/user-repository.
 export interface IdentityApi {
   /** For staging only: see scripts/seed-staging.mjs. */
   createTestLandlord(input: TestLandlordInput): Promise<{ userId: string } | null>;
+  /** The account registered with this mobile number, if any. */
+  mobileOwner(e164: string): Promise<string | null>;
   /** Authentication guards for /api/me and /api/admin. */
   readonly guards: { landlord: RequestHandler; admin: RequestHandler };
   /** Creates an administrator. Used by the create-admin script. */
@@ -186,6 +188,7 @@ export function createIdentityModule(
 
   const api: IdentityApi = {
     guards: { landlord: requireLandlord(deps), admin: requireAdmin(deps) },
+    mobileOwner: async (e164) => (await users.findByMobile(e164))?.id ?? null,
     createAdmin: (input) => createAdmin(deps, input),
     createTestLandlord: (input) => createTestLandlord(deps, input),
     reindex: async () => ({

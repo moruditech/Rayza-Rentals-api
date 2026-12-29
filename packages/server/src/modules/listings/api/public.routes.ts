@@ -1,5 +1,5 @@
 import type { Router } from 'express';
-import { AppError, listingSearchSchema } from '../../../shared/index.js';
+import { AppError, listingSearchSchema, savedListingsSchema } from '../../../shared/index.js';
 import type { PublicService } from '../application/public-service.js';
 
 /** GET /api/listings and GET /api/listings/:slug (FR-T1 to FR-T3). No sign-in. */
@@ -15,6 +15,11 @@ export function registerPublicListingRoutes(router: Router, service: PublicServi
   router.get('/listings', async (req, res) => {
     const page = await service.search(listingSearchSchema.parse(req.query));
     res.set('Cache-Control', cached).json(page);
+  });
+
+  router.get('/saved-listings', async (req, res) => {
+    const { slugs } = savedListingsSchema.parse(req.query);
+    res.set('Cache-Control', cached).json({ items: await service.saved(slugs) });
   });
 
   router.get('/listings/:slug', async (req, res) => {

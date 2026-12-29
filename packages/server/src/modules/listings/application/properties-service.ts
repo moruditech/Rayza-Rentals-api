@@ -2,7 +2,8 @@ import { AppError, type PropertyDto } from '../../../shared/index.js';
 import type { Clock } from '../../../platform/clock/index.js';
 import type { AuditApi } from '../../audit/index.js';
 import type { LocationsApi, ResolvedArea } from '../../locations/index.js';
-import type { ListingRepository, ReturnedToReview } from '../infra/listing-repository.js';
+import type { ListingRepository } from '../infra/listing-repository.js';
+import type { ApprovedVersions } from './approved.js';
 import type {
   PropertyChanges,
   PropertyRecord,
@@ -32,12 +33,12 @@ export interface PropertiesService {
   list(userId: string): Promise<PropertyDto[]>;
   get(userId: string, id: string): Promise<PropertyDto>;
   create(userId: string, input: PropertyInput): Promise<PropertyDto>;
-  /** Returns the property and the listings that went back to review because of the change (D-09). */
+  /** A changed address or area puts the property's published rooms in the review queue (D-09). */
   update(
     userId: string,
     id: string,
     update: PropertyUpdate,
-  ): Promise<{ property: PropertyDto; returnedToReview: ReturnedToReview[] }>;
+  ): Promise<{ property: PropertyDto; returnedToReview: number }>;
 }
 
 const AREA_GONE = 'That area is not available. Choose another.';
@@ -72,6 +73,7 @@ export function createPropertiesService(deps: {
   locations: LocationsApi;
   audit: AuditApi;
   clock: Clock;
+  approved: ApprovedVersions;
 }): PropertiesService {
   async function requireArea(areaId: string): Promise<ResolvedArea> {
     const area = await deps.locations.resolveArea(areaId);
@@ -153,7 +155,7 @@ export function createPropertiesService(deps: {
         changes.livesOnProperty = update.livesOnProperty;
         fields.push('livesOnProperty');
       }
-      if (fields.length === 0) return { property: toPropertyDto(before), returnedToReview: [] };
+      if (fields.length === 0) return { property: toPropertyDto(before), returnedToReview: 0 };
 
       if (fields.includes('areaId') || fields.includes('coordinates')) {
         const currentArea = area ?? (await requireArea(changes.areaId ?? before.areaId));
@@ -163,6 +165,8 @@ export function createPropertiesService(deps: {
       }
 
       const now = deps.clock.now();
+      const rooms = (await deps.listings.listOwned(userId)).filter((room) => room.propertyId === id);
+      if (reviewNeeded) for (const room of rooms) await deps.approved.keep(room);
       const saved = await deps.properties.update(userId, id, changes, now);
       if (saved === null) throw new AppError('NOT_FOUND');
       if (area !== null)
@@ -172,18 +176,22 @@ export function createPropertiesService(deps: {
           { areaId: area.areaId, areaName: area.areaName, townName: area.townName },
           now,
         );
-      const returnedToReview = reviewNeeded
-        ? await deps.listings.returnToReviewForProperty(userId, id, now)
-        : [];
+      let queued = 0;
+      if (reviewNeeded) {
+        await deps.listings.reviewRentedForProperty(userId, id, now);
+        for (const room of rooms) {
+          if (await deps.approved.settle(userId, room.id)) queued += 1;
+        }
+      }
 
       await deps.audit.record({
         actor: { id: userId, role: 'landlord' },
         action: 'property.updated',
         entity: { type: 'property', id },
         fields,
-        meta: { listingsReturnedToReview: returnedToReview.length },
+        meta: { rooms: rooms.length },
       });
-      return { property: toPropertyDto(saved), returnedToReview };
+      return { property: toPropertyDto(saved), returnedToReview: queued };
     },
   };
 }

@@ -8,6 +8,7 @@ import {
   type ListingStatus,
   type VerificationTier,
 } from '../../../shared/index.js';
+import type { ApprovedVersions } from './approved.js';
 import type { Clock } from '../../../platform/clock/index.js';
 import type { EventBus } from '../../../platform/events/index.js';
 import type { IdGenerator } from '../../../platform/ids/index.js';
@@ -23,7 +24,6 @@ import type {
   ListingFields,
   ListingRecord,
   ListingRepository,
-  ReturnedToReview,
   StatusChange,
 } from '../infra/listing-repository.js';
 import type { PropertyRepository } from '../infra/property-repository.js';
@@ -75,6 +75,7 @@ export interface ListingsService {
 }
 
 export interface ListingsDeps {
+  approved: ApprovedVersions;
   listings: ListingRepository;
   properties: PropertyRepository;
   locations: LocationsApi;
@@ -95,16 +96,9 @@ export interface ListingsDeps {
 const DAY_MS = 86_400_000;
 const NOT_EDITABLE = 'This listing cannot be changed now.';
 const COMING_SOON_MAX_DAYS = 90;
-const LIVE: readonly ListingStatus[] = ['active', 'flagged', 'paused', 'expired'];
-
-/** The status change an edit causes: a live listing goes back to review, a rejected one becomes a draft again. */
-function statusChangeForEdit(
-  status: ListingStatus,
-  changed: readonly string[],
-): StatusChange | null {
-  if (status === 'rejected') return { status: 'draft', unset: ['reviewNote'] };
-  if (LIVE.includes(status) && requiresReview(changed)) return { status: 'pending_review' };
-  return null;
+/** The status change an edit causes: a rejected listing becomes a draft again. A live one stays live. */
+function statusChangeForEdit(status: ListingStatus): StatusChange | null {
+  return status === 'rejected' ? { status: 'draft', unset: ['reviewNote'] } : null;
 }
 
 export function createListingsService(deps: ListingsDeps): ListingsService {
@@ -136,10 +130,6 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       deps.logger.error('A listing status handler failed', { listingId: record.id, error });
     }
   }
-
-  const announceAll = async (returned: ReturnedToReview[]): Promise<void> => {
-    for (const { record, from } of returned) await announce(record, from);
-  };
 
   const audit = (userId: string, action: string, id: string, fields?: string[]) =>
     deps.audit.record({
@@ -235,7 +225,9 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       if (propertyChanged) changed.push('propertyId', 'areaId');
       if (changed.length === 0) return dto(record);
 
-      const change = statusChangeForEdit(record.status, changed);
+      const change = statusChangeForEdit(record.status);
+      const reviewable = requiresReview(changed);
+      if (reviewable) await deps.approved.keep(record);
       const saved = await listings.save(
         userId,
         id,
@@ -248,9 +240,10 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
         throw new AppError('CONFLICT', {
           message: 'This listing changed while you were editing. Reload and try again.',
         });
+      if (reviewable) await deps.approved.settle(userId, id);
       await audit(userId, 'listing.updated', id, changed);
       await announce(saved, record.status);
-      return dto(saved);
+      return dto(await owned(userId, id));
     },
 
     remove: async (userId, id) => {
@@ -296,7 +289,8 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       await enforceLimit(deps.photoLimiter, userId);
 
       const stored = await deps.media.storePhoto({ listingId: id, bytes });
-      const change = statusChangeForEdit(record.status, ['photos']);
+      const change = statusChangeForEdit(record.status);
+      await deps.approved.keep(record);
       const saved = await listings.addPhoto(
         userId,
         id,
@@ -310,6 +304,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
         await deps.media.deletePhoto(stored); // no orphaned files
         throw new AppError('CONFLICT', { message: `You can add up to ${MAX_PHOTOS} photos.` });
       }
+      await deps.approved.settle(userId, id);
       await audit(userId, 'listing.photo_added', id, ['photos']);
       try {
         await deps.events.publish('PhotoAdded', {
@@ -322,13 +317,14 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
         deps.logger.error('A photo handler failed', { listingId: id, error });
       }
       await announce(saved, record.status);
-      return dto(saved);
+      return dto(await owned(userId, id));
     },
 
     removePhoto: async (userId, id, photoId) => {
       const record = await owned(userId, id);
       assertEditable(record);
-      const change = statusChangeForEdit(record.status, ['photos']);
+      const change = statusChangeForEdit(record.status);
+      await deps.approved.keep(record);
       const result = await listings.removePhoto(
         userId,
         id,
@@ -338,10 +334,13 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
         deps.clock.now(),
       );
       if (result === null) throw new AppError('NOT_FOUND');
-      await deps.media.deletePhoto(result.removed);
+      // Tenants may still be seeing it: the approved version keeps its file until the change is decided.
+      const kept = (await owned(userId, id)).approved?.photos ?? [];
+      if (!kept.some((photo) => photo.id === photoId)) await deps.media.deletePhoto(result.removed);
+      await deps.approved.settle(userId, id);
       await audit(userId, 'listing.photo_removed', id, ['photos']);
       await announce(result.record, record.status);
-      return dto(result.record);
+      return dto(await owned(userId, id));
     },
 
     reorderPhotos: async (userId, id, photoIds) => {
@@ -501,12 +500,10 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
     onContactNumbersChanged: async (userId) => {
       const contact = await deps.landlords.getContact(userId);
       if (contact === null) return;
-      const { returnedToReview } = await listings.setContactForLandlord(
-        userId,
-        contact,
-        deps.clock.now(),
-      );
-      await announceAll(returnedToReview);
+      const rooms = await listings.listOwned(userId);
+      for (const room of rooms) await deps.approved.keep(room);
+      await listings.setContactForLandlord(userId, contact, deps.clock.now());
+      for (const room of rooms) await deps.approved.settle(userId, room.id);
     },
   };
 }

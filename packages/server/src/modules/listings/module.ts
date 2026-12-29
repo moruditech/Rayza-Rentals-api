@@ -11,13 +11,14 @@ import {
   type ModerationActions,
 } from './application/moderation-actions.js';
 import { createFreshnessActions, type FreshnessActions } from './application/freshness.js';
-import { createExpireJob, createConsistencyJob } from './jobs/freshness.jobs.js';
+import { createExpireJob, createConsistencyJob, createPhotoPurgeJob } from './jobs/freshness.jobs.js';
 import { createListingsService, type DocumentsGate } from './application/listings-service.js';
 import { registerPublicListingRoutes } from './api/public.routes.js';
 import { createPublicService } from './application/public-service.js';
 import { registerAdminRoomRoutes } from './api/admin-rooms.routes.js';
 import { registerAdminListingRoutes } from './api/admin.routes.js';
-import { createReviewService } from './application/review-service.js';
+import { createReviewService, type NumberChecks } from './application/review-service.js';
+import { createApprovedVersions } from './application/approved.js';
 import { createPropertiesService } from './application/properties-service.js';
 import { createListingRepository, LISTINGS_COLLECTION } from './infra/listing-repository.js';
 import { createPropertyRepository, PROPERTIES_COLLECTION } from './infra/property-repository.js';
@@ -57,6 +58,7 @@ export function createListingsModule(
     locations: LocationsApi;
     media: MediaApi;
     documents: DocumentsGate;
+    numbers: NumberChecks;
   },
 ): { module: AppModule; api: ListingsApi } {
   const getDb = () => platform.db.get();
@@ -64,7 +66,15 @@ export function createListingsModule(
   const listingsRepo = createListingRepository({ getDb, cipher });
   const propertiesRepo = createPropertyRepository({ getDb, cipher });
 
+  const approved = createApprovedVersions({
+    listings: listingsRepo,
+    properties: propertiesRepo,
+    events: platform.events,
+    clock: platform.clock,
+    logger: platform.logger.child({ module: 'listings' }),
+  });
   const properties = createPropertiesService({
+    approved,
     properties: propertiesRepo,
     listings: listingsRepo,
     locations: modules.locations,
@@ -72,6 +82,7 @@ export function createListingsModule(
     clock: platform.clock,
   });
   const listings = createListingsService({
+    approved,
     listings: listingsRepo,
     properties: propertiesRepo,
     locations: modules.locations,
@@ -88,6 +99,7 @@ export function createListingsModule(
   });
 
   const review = createReviewService({
+    numbers: modules.numbers,
     listings: listingsRepo,
     properties: propertiesRepo,
     landlords: modules.landlords,
@@ -109,6 +121,7 @@ export function createListingsModule(
   });
 
   const freshness = createFreshnessActions({
+    approved,
     listings: listingsRepo,
     properties: propertiesRepo,
     landlords: modules.landlords,
@@ -135,6 +148,7 @@ export function createListingsModule(
     registerJobs: (scheduler) => {
       scheduler.register(createExpireJob(freshness));
       scheduler.register(createConsistencyJob(freshness));
+      scheduler.register(createPhotoPurgeJob(freshness));
     },
     registerSubscriptions: (bus) => {
       bus.subscribe('LandlordSuspended', 'listings.onSuspended', (event) =>

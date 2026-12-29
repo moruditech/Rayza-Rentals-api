@@ -26,6 +26,12 @@ const DECISIONS = {
   },
 } as const;
 
+/** What the reviewer is told about a number. Supplied by other modules. */
+export interface NumberChecks {
+  usedByAnotherAccount(landlordUserId: string, number: string): Promise<boolean>;
+  isBlocked(number: string): Promise<boolean>;
+}
+
 /** The administrator's side of listings (FR-A1, D-01, D-16). */
 export function createReviewService(deps: {
   listings: ListingRepository;
@@ -37,18 +43,51 @@ export function createReviewService(deps: {
   clock: Clock;
   logger: Logger;
   listingExpiryDays: number;
+  numbers: NumberChecks;
 }) {
   const { listings } = deps;
+
+  /** The approved version, to compare the waiting one with. */
+  async function previousOf(record: ListingRecord): Promise<AdminListingDto['previous']> {
+    const { approved } = record;
+    if (approved === null) return null;
+    const kept = await listings.readApprovedPrivate(record.id);
+    return {
+      rentCents: approved.rentCents,
+      areaName: approved.areaName,
+      exactAddress: kept?.exactAddress ?? '',
+      mobile: kept?.mobile ?? null,
+      whatsappNumber: kept?.whatsappNumber ?? null,
+      photos: toListingDto({ ...record, photos: approved.photos }, (key) =>
+        deps.media.publicUrl(key),
+      ).photos,
+    };
+  }
 
   async function toAdmin(record: ListingRecord): Promise<AdminListingDto> {
     const property = await deps.properties.findOwned(record.landlordUserId, record.propertyId);
     const snapshot = await listings.readSnapshot(record.id);
+    const mobile = snapshot?.contact.mobile ?? null;
+    const whatsappNumber = snapshot?.contact.whatsappNumber ?? null;
+    const confirmed = await deps.landlords.confirmedNumbers(record.landlordUserId);
+    const check = async (number: string | null, channel: 'mobile' | 'whatsapp') =>
+      number === null
+        ? null
+        : {
+            confirmedAt:
+              confirmed[channel]?.number === number ? confirmed[channel].at.toISOString() : null,
+            otherAccount: await deps.numbers.usedByAnotherAccount(record.landlordUserId, number),
+            blocked: await deps.numbers.isBlocked(number),
+          };
     return {
       ...toListingDto(record, (key) => deps.media.publicUrl(key)),
       landlordUserId: record.landlordUserId,
       landlordName: snapshot?.cardName ?? 'Unknown',
-      mobile: snapshot?.contact.mobile ?? null,
-      whatsappNumber: snapshot?.contact.whatsappNumber ?? null,
+      mobile,
+      whatsappNumber,
+      mobileCheck: await check(mobile, 'mobile'),
+      whatsappCheck: await check(whatsappNumber, 'whatsapp'),
+      previous: await previousOf(record),
       exactAddress: property?.exactAddress ?? '',
       landlordChecked: await deps.landlords.canPublish(record.landlordUserId),
     };
@@ -83,8 +122,85 @@ export function createReviewService(deps: {
     if (previous !== null) await deps.media.deleteKey(previous);
   }
 
+  /** After a decision, images that only the dropped version used are deleted. */
+  async function deleteUnused(before: ListingRecord, after: ListingRecord): Promise<void> {
+    const kept = new Set([...after.photos, ...(after.approved?.photos ?? [])].map((p) => p.id));
+    for (const photo of [...before.photos, ...(before.approved?.photos ?? [])]) {
+      if (!kept.has(photo.id)) await deps.media.deletePhoto(photo);
+    }
+  }
+
+  function assertPublishable(photos: number, checked: boolean): void {
+    if (!checked) {
+      throw new AppError('CONFLICT', { message: "Check the landlord's documents first." });
+    }
+    // Photos can be removed while a listing waits.
+    if (photos < MIN_PHOTOS_TO_SUBMIT) {
+      throw new AppError('CONFLICT', {
+        message: `This room has fewer than ${MIN_PHOTOS_TO_SUBMIT} photos.`,
+      });
+    }
+  }
+
+  const stale = () =>
+    new AppError('CONFLICT', {
+      message: 'This listing changed since you opened it. Reload and check it again.',
+    });
+
+  /**
+   * A published room whose changes wait: its status stays as it is. Rejecting, or asking for changes, puts the
+   * approved values back.
+   */
+  async function decideChanges(
+    adminId: string,
+    record: ListingRecord,
+    decision: keyof typeof DECISIONS,
+    reason: string,
+    seenUpdatedAt: Date,
+  ): Promise<void> {
+    const { id, landlordUserId } = record;
+    const now = deps.clock.now();
+    const approve = decision === 'approve';
+    if (approve) {
+      assertPublishable(record.photos.length, await deps.landlords.canPublish(landlordUserId));
+    }
+    const saved = approve
+      ? await listings.approveChanges(id, seenUpdatedAt, now)
+      : await listings.rejectChanges(id, seenUpdatedAt, reason, now);
+    if (saved === null) throw stale();
+    await audit(adminId, approve ? 'listing.changes_approved' : 'listing.changes_refused', id);
+    await publish(id, () => deleteUnused(record, saved));
+    if (approve) await publish(id, () => makeShareImage(saved));
+    await publish(id, () =>
+      deps.events.publish('ListingReviewed', {
+        listingId: id,
+        landlordUserId,
+        outcome: approve ? 'approved' : 'changes_refused',
+        areaName: saved.areaName,
+        reason: approve ? '' : reason,
+      }),
+    );
+  }
+
   return {
     queue: async () => Promise.all((await listings.listPending()).map(toAdmin)),
+
+    confirmNumber: async (
+      adminId: string,
+      id: string,
+      channel: 'mobile' | 'whatsapp',
+      number: string,
+    ): Promise<void> => {
+      const record = await listings.findById(id);
+      if (record === null) throw new AppError('NOT_FOUND');
+      const done = await deps.landlords.confirmNumber(record.landlordUserId, channel, number);
+      if (!done) {
+        throw new AppError('CONFLICT', {
+          message: 'The landlord has changed this number. Reload and check it again.',
+        });
+      }
+      await audit(adminId, 'listing.number_confirmed', id);
+    },
 
     decide: async (
       adminId: string,
@@ -95,6 +211,9 @@ export function createReviewService(deps: {
     ): Promise<void> => {
       const record = await listings.findById(id);
       if (record === null) throw new AppError('NOT_FOUND');
+      if (record.changesSubmittedAt !== null && record.status !== 'pending_review') {
+        return decideChanges(adminId, record, decision, reason, seenUpdatedAt);
+      }
       const { action, audit: auditAction, outcome } = DECISIONS[decision];
       const status = nextStatus(record.status, action);
       if (status === null) {
@@ -103,15 +222,10 @@ export function createReviewService(deps: {
       const now = deps.clock.now();
       let change: StatusChange;
       if (decision === 'approve') {
-        if (!(await deps.landlords.canPublish(record.landlordUserId))) {
-          throw new AppError('CONFLICT', { message: "Check the landlord's documents first." });
-        }
-        // Photos can be removed while a listing waits.
-        if (record.photos.length < MIN_PHOTOS_TO_SUBMIT) {
-          throw new AppError('CONFLICT', {
-            message: `This room has fewer than ${MIN_PHOTOS_TO_SUBMIT} photos.`,
-          });
-        }
+        assertPublishable(
+          record.photos.length,
+          await deps.landlords.canPublish(record.landlordUserId),
+        );
         change = {
           status,
           set: {
@@ -120,18 +234,18 @@ export function createReviewService(deps: {
             // The landlord has just submitted this room, and an administrator has just checked it.
             lastConfirmedAvailableAt: now,
           },
-          unset: ['reviewNote'],
+          unset: ['reviewNote', 'changesSubmittedAt'],
         };
       } else {
-        change = { status, set: { reviewNote: reason } };
+        change = { status, set: { reviewNote: reason }, unset: ['changesSubmittedAt'] };
       }
       const saved = await listings.applyReview(id, seenUpdatedAt, change, now);
-      if (saved === null) {
-        throw new AppError('CONFLICT', {
-          message: 'This listing changed since you opened it. Reload and check it again.',
-        });
-      }
+      if (saved === null) throw stale();
       await audit(adminId, auditAction, id);
+      if (decision === 'approve' && record.approved !== null) {
+        await listings.clearApproved(id);
+        await publish(id, () => deleteUnused(record, { ...saved, approved: null }));
+      }
       if (decision === 'approve') await publish(id, () => makeShareImage(saved));
       await publish(id, () =>
         deps.events.publish('ListingStatusChanged', {

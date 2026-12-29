@@ -51,6 +51,15 @@ export function createModules(platform: Platform): ModuleSet {
     locations: locations.api,
     media: media.api,
     documents: { hasSubmitted: (userId) => verification.api.hasSubmittedDocuments(userId) },
+    // Identity and moderation are built below, and asked only when a request arrives.
+    numbers: {
+      usedByAnotherAccount: async (userId, number) => {
+        const owner = await identity.api.mobileOwner(number);
+        if (owner !== null && owner !== userId) return true;
+        return landlords.api.hasWhatsappNumber(number, userId);
+      },
+      isBlocked: (number) => moderation.api.isBlockedNumber(number),
+    },
   });
   const analytics = createAnalyticsModule(platform, { listings: listings.api });
   const moderation = createModerationModule(platform, {

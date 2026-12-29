@@ -17,6 +17,8 @@ export interface TemplateDataMap {
   listing_approved: { areaName: string };
   listing_rejected: { areaName: string; reason: string };
   listing_changes_requested: { areaName: string; reason: string };
+  /** Changes to a published room were not approved. The approved version still shows. */
+  listing_changes_refused: { areaName: string; reason: string };
   listing_restored: { areaName: string; reason: string };
   listing_suspended: { areaName: string; reason: string };
   listing_removed: { areaName: string; reason: string };
@@ -203,6 +205,11 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
     'Please change your room listing',
     (area) => `Your room in ${area} needs changes before it can be approved.`,
   ),
+  listing_changes_refused: listingEmail(
+    'Your changes were not approved',
+    (area) =>
+      `The changes to your room in ${area} were not approved. Your room is as it was before them.`,
+  ),
   listing_restored: listingEmail(
     'Your room is showing again',
     (area) => `We checked your room in ${area}. It is showing to tenants again.`,
@@ -301,6 +308,7 @@ function listingEmail<
   T extends
     | 'listing_rejected'
     | 'listing_changes_requested'
+    | 'listing_changes_refused'
     | 'listing_restored'
     | 'listing_suspended'
     | 'listing_removed',

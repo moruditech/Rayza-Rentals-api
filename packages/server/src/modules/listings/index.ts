@@ -20,10 +20,12 @@ declare module '../../platform/events/event-map.js' {
     ListingReviewed: {
       listingId: string;
       landlordUserId: string;
-      outcome: 'approved' | 'rejected' | 'changes_requested';
+      outcome: 'approved' | 'rejected' | 'changes_requested' | 'changes_refused';
       areaName: string;
       reason: string;
     };
+    /** A published room has changes waiting. It stays live meanwhile. Moderation checks its numbers. */
+    ListingChangesSubmitted: { listingId: string; landlordUserId: string };
     /** A photo was added to a listing. Moderation compares its hash with other photos (FR-A6). */
     PhotoAdded: { listingId: string; landlordUserId: string; photoId: string; phash: string };
   }

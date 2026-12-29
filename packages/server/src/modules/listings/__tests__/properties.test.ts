@@ -164,7 +164,14 @@ describe('property edits and live listings (D-09)', () => {
         .findOne({ _id: new ObjectId(listingId) })
     )?.['status'];
 
-  it('sends live listings back to review when the address, area or location changes, but not for landmarks', async () => {
+  const waiting = async (listingId: string): Promise<boolean> =>
+    (
+      await db()
+        .collection('listings')
+        .findOne({ _id: new ObjectId(listingId) })
+    )?.['changesSubmittedAt'] !== undefined;
+
+  it('queues live listings for review when the address, area or location changes, but not for landmarks', async () => {
     const { cookie } = await signedInLandlord(env.h);
     const propertyId = await createProperty(env.h, cookie, env.areaId);
     const listingId = await createDraft(env.h, cookie, propertyId);
@@ -184,7 +191,8 @@ describe('property edits and live listings (D-09)', () => {
       { cookie },
     );
     expect(body<{ listingsReturnedToReview: number }>(changed).listingsReturnedToReview).toBe(1);
-    expect(await status(listingId)).toBe('pending_review');
+    expect(await status(listingId)).toBe('active');
+    expect(await waiting(listingId)).toBe(true);
 
     await approveDirectly(env.h, listingId);
     await env.h.patch(
@@ -192,10 +200,10 @@ describe('property edits and live listings (D-09)', () => {
       { latitude: -25.9, longitude: 29.2 },
       { cookie },
     );
-    expect(await status(listingId)).toBe('pending_review');
+    expect(await waiting(listingId)).toBe(true);
   });
 
-  it('moves the property\u2019s listings to the new area and returns them to review', async () => {
+  it('moves the property\u2019s listings to the new area and queues them for review', async () => {
     const { cookie } = await signedInLandlord(env.h);
     const propertyId = await createProperty(env.h, cookie, env.areaId);
     const listingId = await createDraft(env.h, cookie, propertyId);
@@ -211,7 +219,8 @@ describe('property edits and live listings (D-09)', () => {
     const doc = await db()
       .collection('listings')
       .findOne({ _id: new ObjectId(listingId) });
-    expect(doc).toMatchObject({ status: 'pending_review', areaName: 'Reyno Ridge' });
+    expect(doc).toMatchObject({ status: 'active', areaName: 'Reyno Ridge' });
+    expect(await waiting(listingId)).toBe(true);
     expect(String(doc?.['areaId'])).toBe(env.otherAreaId);
   });
 

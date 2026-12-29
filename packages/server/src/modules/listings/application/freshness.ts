@@ -6,8 +6,10 @@ import type { LandlordsApi } from '../../landlords/index.js';
 import type { MediaApi } from '../../media/index.js';
 import type { ListingRecord, ListingRepository } from '../infra/listing-repository.js';
 import type { PropertyRepository } from '../infra/property-repository.js';
+import type { ApprovedVersions } from './approved.js';
 
 const DAY_MS = 86_400_000;
+export const REMOVED_PHOTOS_KEPT_DAYS = 30;
 
 export interface ExpiringRoom {
   listingId: string;
@@ -31,6 +33,8 @@ export interface FreshnessActions {
   countByStatus(): Promise<Partial<Record<ListingStatus, number>>>;
   adminRooms(landlordUserId: string): Promise<AdminRoomDto[]>;
   deleteForLandlord(landlordUserId: string): Promise<void>;
+  /** Deletes the images of rooms removed long enough ago. Their hashes are kept. Returns the number of rooms. */
+  purgeRemovedPhotos(): Promise<number>;
 }
 
 export function createFreshnessActions(deps: {
@@ -42,6 +46,7 @@ export function createFreshnessActions(deps: {
   clock: Clock;
   logger: Logger;
   listingExpiryDays: number;
+  approved: ApprovedVersions;
 }): FreshnessActions {
   const { listings } = deps;
 
@@ -72,6 +77,16 @@ export function createFreshnessActions(deps: {
     if (changed === null) return false;
     await announce(changed.record, changed.from, to);
     return true;
+  }
+
+  /** Every stored image of a room, the approved version's included. False if any could not be deleted. */
+  async function deleteImages(room: ListingRecord): Promise<boolean> {
+    let done = true;
+    for (const photo of [...room.photos, ...(room.approved?.photos ?? [])]) {
+      done = (await deps.media.deletePhoto(photo)) && done;
+    }
+    if (room.shareImageKey !== null) done = (await deps.media.deleteKey(room.shareImageKey)) && done;
+    return done;
   }
 
   return {
@@ -126,9 +141,10 @@ export function createFreshnessActions(deps: {
             (shown.mobile !== current.mobile || shown.whatsappNumber !== current.whatsappNumber);
         }
         if (!stale) continue;
-        const { returnedToReview } = await listings.setContactForLandlord(userId, current, now);
-        for (const item of returnedToReview) {
-          await announce(item.record, item.from, 'pending_review');
+        for (const room of rooms) await deps.approved.keep(room);
+        await listings.setContactForLandlord(userId, current, now);
+        for (const room of rooms) {
+          await deps.approved.settle(userId, room.id);
           fixed += 1;
         }
       }
@@ -151,11 +167,21 @@ export function createFreshnessActions(deps: {
       );
     },
 
-    deleteForLandlord: async (landlordUserId) => {
-      for (const room of await listings.allForLandlord(landlordUserId)) {
-        for (const photo of room.photos) await deps.media.deletePhoto(photo);
-        if (room.shareImageKey !== null) await deps.media.deleteKey(room.shareImageKey);
+    purgeRemovedPhotos: async () => {
+      const now = deps.clock.now();
+      const before = new Date(now.getTime() - REMOVED_PHOTOS_KEPT_DAYS * DAY_MS);
+      let count = 0;
+      for (const room of await listings.findRemovedBefore(before)) {
+        // A failed delete leaves the room to be tried again tomorrow.
+        if (!(await deleteImages(room))) continue;
+        await listings.markPhotosPurged(room.id, now);
+        count += 1;
       }
+      return count;
+    },
+
+    deleteForLandlord: async (landlordUserId) => {
+      for (const room of await listings.allForLandlord(landlordUserId)) await deleteImages(room);
       await listings.removeAllForLandlord(landlordUserId);
       await deps.properties.removeAllForLandlord(landlordUserId);
     },

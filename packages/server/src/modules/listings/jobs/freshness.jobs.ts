@@ -17,3 +17,11 @@ export const createConsistencyJob = (freshness: FreshnessActions): JobDefinition
     await freshness.checkConsistency();
   },
 });
+
+export const createPhotoPurgeJob = (freshness: FreshnessActions): JobDefinition => ({
+  name: 'listings.purgePhotos',
+  schedule: { dailyAtSast: '03:00' },
+  run: async () => {
+    await freshness.purgeRemovedPhotos();
+  },
+});

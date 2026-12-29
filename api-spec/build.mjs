@@ -66,6 +66,7 @@ const listing = {
   terms,
   availableFrom: nul(day),
   photos: arr(plus('PhotoSize', { id: str })),
+  changesPending: bool,
   expiresAt: nul(time),
   reviewNote: nul(str),
   freeFrom: nul(day),
@@ -190,6 +191,18 @@ const schemas = {
     whatsappNumber: nul(str),
     exactAddress: str,
     landlordChecked: bool,
+    mobileCheck: nul(ref('NumberCheck')),
+    whatsappCheck: nul(ref('NumberCheck')),
+    previous: nul(ref('ApprovedVersion')),
+  }),
+  NumberCheck: obj({ confirmedAt: nul(time), otherAccount: bool, blocked: bool }),
+  ApprovedVersion: obj({
+    rentCents: nul(int),
+    areaName: str,
+    exactAddress: str,
+    mobile: nul(str),
+    whatsappNumber: nul(str),
+    photos: arr(plus('PhotoSize', { id: str })),
   }),
   WaitingCounts: obj({ items: arr(obj({ listingId: str, count: int })) }),
   RentSummaries: obj({ items: arr(obj(rentSummary)) }),
@@ -375,6 +388,10 @@ op('get', '/api/listings', 'Search public rooms, 12 a page (cached 1 minute)', {
 });
 op('get', '/api/listings/{slug}', 'One public room (cached 1 minute). 404 if not public', {
   response: ref('PublicListing'),
+});
+op('get', '/api/saved-listings', 'Saved rooms in one request. Unknown slugs are left out', {
+  query: { slugs: { type: 'string', description: 'Comma separated, at most 50' } },
+  response: items('PublicListing'),
 });
 op('get', '/api/sitemap', 'Public rooms and areas', { response: ref('Sitemap') });
 op('post', '/api/listings/{slug}/view', 'Count a view', {
@@ -667,6 +684,11 @@ op('get', '/api/admin/listings/queue', 'Listings waiting for review', {
 op('post', '/api/admin/listings/{id}/decision', 'Approve, reject or request changes', {
   auth: A,
   body: S.listingDecisionSchema,
+  status: 204,
+});
+op('post', '/api/admin/listings/{id}/number-confirmed', 'Record that a number was reached', {
+  auth: A,
+  body: S.numberConfirmSchema,
   status: 204,
 });
 op('post', '/api/admin/listings/{id}/visit', 'Record a visit', { auth: A, status: 204 });

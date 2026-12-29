@@ -1,4 +1,4 @@
-export { createModerationModule } from './module.js';
+export { createModerationModule, type ModerationApi } from './module.js';
 
 declare module '../../platform/events/event-map.js' {
   interface EventMap {

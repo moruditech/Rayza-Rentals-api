@@ -10,10 +10,14 @@ import { createReportRepository, REPORTS_COLLECTION } from './infra/report-repos
 
 const HOUR = 3_600_000;
 
+export interface ModerationApi {
+  isBlockedNumber(number: string): Promise<boolean>;
+}
+
 export function createModerationModule(
   platform: Platform,
   modules: { audit: AuditApi; listings: ListingsApi },
-): { module: AppModule } {
+): { module: AppModule; api: ModerationApi } {
   const getDb = () => platform.db.get();
   const reports = createReportRepository({ getDb, cipher: platform.crypto.fieldCipher });
   const blocklist = createBlocklistRepository({ getDb, blindIndex: platform.crypto.blindIndex });
@@ -44,9 +48,17 @@ export function createModerationModule(
     registerSubscriptions: (bus) => {
       bus.subscribe('LandlordDataDeleted', 'moderation.onDeleted', service.onLandlordDeleted);
       bus.subscribe('ListingStatusChanged', 'moderation.onStatusChanged', service.onStatusChanged);
+      bus.subscribe(
+        'ListingChangesSubmitted',
+        'moderation.onChangesSubmitted',
+        service.onChangesSubmitted,
+      );
       bus.subscribe('PhotoAdded', 'moderation.onPhotoAdded', service.onPhotoAdded);
       bus.subscribe('AccountVerified', 'moderation.onAccountVerified', service.onAccountVerified);
     },
   };
-  return { module };
+  const api: ModerationApi = {
+    isBlockedNumber: (number) => blocklist.has('mobile', number),
+  };
+  return { module, api };
 }

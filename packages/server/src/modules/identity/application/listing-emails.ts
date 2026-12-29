@@ -5,7 +5,7 @@ export async function emailListingDecision(
   deps: IdentityDeps,
   event: {
     landlordUserId: string;
-    outcome: 'approved' | 'rejected' | 'changes_requested';
+    outcome: 'approved' | 'rejected' | 'changes_requested' | 'changes_refused';
     areaName: string;
     reason: string;
   },

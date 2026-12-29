@@ -146,6 +146,7 @@ export async function approveDirectly(
     {
       $set: {
         status: 'active',
+        publishedAt: h.clock.now(),
         expiresAt: new Date(h.clock.now().getTime() + expiresInDays * 86_400_000),
       },
     },

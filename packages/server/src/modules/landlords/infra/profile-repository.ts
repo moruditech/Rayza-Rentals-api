@@ -17,6 +17,9 @@ interface ProfileDoc {
   tier: VerificationTier;
   status: LandlordStatus;
   suspensionReason?: Buffer;
+  /** When an administrator last reached each number. Cleared when the number changes. */
+  mobileConfirmedAt?: Date;
+  whatsappConfirmedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -34,6 +37,10 @@ export interface LandlordContact {
   whatsappNumber: string | null;
 }
 
+export type NumberChannel = 'mobile' | 'whatsapp';
+
+export type ConfirmedNumbers = Partial<Record<NumberChannel, { number: string; at: Date }>>;
+
 export interface NewProfile {
   userId: string;
   displayName: string;
@@ -49,6 +56,15 @@ export interface ProfileRepository {
   findTier(userId: string): Promise<{ tier: VerificationTier; status: LandlordStatus } | null>;
   getContact(userId: string): Promise<LandlordContact | null>;
   setDisplayName(userId: string, displayName: string, now: Date): Promise<boolean>;
+  confirmedNumbers(userId: string): Promise<ConfirmedNumbers>;
+  /** False if the landlord no longer has this number. */
+  confirmNumber(
+    userId: string,
+    channel: NumberChannel,
+    number: string,
+    now: Date,
+  ): Promise<boolean>;
+  hasWhatsappNumber(number: string, exceptUserId: string): Promise<boolean>;
   setContact(
     userId: string,
     contact: { mobile?: string | undefined; whatsappNumber?: string | null | undefined },
@@ -97,6 +113,17 @@ export function createProfileRepository(deps: {
     return doc === null ? null : toProfile(doc);
   };
 
+  const readContact = async (doc: ProfileDoc): Promise<LandlordContact> => ({
+    mobile:
+      doc.mobile === undefined
+        ? null
+        : await deps.cipher.decryptString(doc.mobile, ctx('mobile', doc._id)),
+    whatsappNumber:
+      doc.whatsappNumber === undefined
+        ? null
+        : await deps.cipher.decryptString(doc.whatsappNumber, ctx('whatsappNumber', doc._id)),
+  });
+
   return {
     ensure: async (input, now) => {
       const existing = await find(input.userId);
@@ -139,17 +166,49 @@ export function createProfileRepository(deps: {
 
     getContact: async (userId) => {
       const doc = await profiles().findOne({ userId });
-      if (doc === null) return null;
+      return doc === null ? null : readContact(doc);
+    },
+
+    confirmedNumbers: async (userId) => {
+      const doc = await profiles().findOne({ userId });
+      if (doc === null) return {};
+      const { mobile, whatsappNumber } = await readContact(doc);
       return {
-        mobile:
-          doc.mobile === undefined
-            ? null
-            : await deps.cipher.decryptString(doc.mobile, ctx('mobile', doc._id)),
-        whatsappNumber:
-          doc.whatsappNumber === undefined
-            ? null
-            : await deps.cipher.decryptString(doc.whatsappNumber, ctx('whatsappNumber', doc._id)),
+        ...(mobile !== null && doc.mobileConfirmedAt !== undefined
+          ? { mobile: { number: mobile, at: doc.mobileConfirmedAt } }
+          : {}),
+        ...(whatsappNumber !== null && doc.whatsappConfirmedAt !== undefined
+          ? { whatsapp: { number: whatsappNumber, at: doc.whatsappConfirmedAt } }
+          : {}),
       };
+    },
+
+    confirmNumber: async (userId, channel, number, now) => {
+      const doc = await profiles().findOne({ userId });
+      if (doc === null) return false;
+      const contact = await readContact(doc);
+      const current = channel === 'mobile' ? contact.mobile : contact.whatsappNumber;
+      if (current !== number) return false;
+      await profiles().updateOne(
+        { _id: doc._id },
+        {
+          $set:
+            channel === 'mobile' ? { mobileConfirmedAt: now } : { whatsappConfirmedAt: now },
+        },
+      );
+      return true;
+    },
+
+    hasWhatsappNumber: async (number, exceptUserId) => {
+      // Numbers are encrypted and this one has no index, so they are compared one by one. Administrators only.
+      const others = profiles().find({
+        userId: { $ne: exceptUserId },
+        whatsappNumber: { $exists: true },
+      });
+      for await (const doc of others) {
+        if ((await readContact(doc)).whatsappNumber === number) return true;
+      }
+      return false;
     },
 
     setDisplayName: async (userId, displayName, now) => {
@@ -173,10 +232,15 @@ export function createProfileRepository(deps: {
     },
 
     setContact: async (userId, contact, now) => {
-      const doc = await profiles().findOne({ userId }, { projection: { _id: 1 } });
+      const doc = await profiles().findOne({ userId });
       if (doc === null) return false;
+      const before = await readContact(doc);
       const set: Partial<ProfileDoc> = { updatedAt: now };
       const unset: Record<string, ''> = {};
+      if (contact.mobile !== undefined && contact.mobile !== before.mobile)
+        unset['mobileConfirmedAt'] = '';
+      if (contact.whatsappNumber !== undefined && contact.whatsappNumber !== before.whatsappNumber)
+        unset['whatsappConfirmedAt'] = '';
       if (contact.mobile !== undefined)
         set.mobile = await deps.cipher.encryptString(
           contact.mobile,

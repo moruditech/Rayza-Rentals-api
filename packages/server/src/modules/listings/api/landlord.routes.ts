@@ -89,7 +89,7 @@ export function registerLandlordRoutes(
       param(req, 'id'),
       update,
     );
-    res.json({ property, listingsReturnedToReview: returnedToReview.length });
+    res.json({ property, listingsReturnedToReview: returnedToReview });
   });
 
   // ---- Listings ----
