@@ -85,7 +85,8 @@ export function createFreshnessActions(deps: {
     for (const photo of [...room.photos, ...(room.approved?.photos ?? [])]) {
       done = (await deps.media.deletePhoto(photo)) && done;
     }
-    if (room.shareImageKey !== null) done = (await deps.media.deleteKey(room.shareImageKey)) && done;
+    if (room.shareImageKey !== null)
+      done = (await deps.media.deleteKey(room.shareImageKey)) && done;
     return done;
   }
 

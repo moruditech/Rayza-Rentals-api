@@ -165,7 +165,9 @@ export function createPropertiesService(deps: {
       }
 
       const now = deps.clock.now();
-      const rooms = (await deps.listings.listOwned(userId)).filter((room) => room.propertyId === id);
+      const rooms = (await deps.listings.listOwned(userId)).filter(
+        (room) => room.propertyId === id,
+      );
       if (reviewNeeded) for (const room of rooms) await deps.approved.keep(room);
       const saved = await deps.properties.update(userId, id, changes, now);
       if (saved === null) throw new AppError('NOT_FOUND');

@@ -276,7 +276,11 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       const saved = await listings.setFreeFrom(userId, id, freeFrom, now);
       if (saved === null)
         throw new AppError('CONFLICT', { message: 'This listing changed. Reload and try again.' });
-      await audit(userId, freeFrom === null ? 'listing.coming_soon_removed' : 'listing.coming_soon', id);
+      await audit(
+        userId,
+        freeFrom === null ? 'listing.coming_soon_removed' : 'listing.coming_soon',
+        id,
+      );
       return dto(saved);
     },
 

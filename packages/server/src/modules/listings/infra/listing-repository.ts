@@ -190,9 +190,7 @@ export interface StatusChange {
     publishedAt?: Date;
     lastConfirmedAvailableAt?: Date;
   };
-  unset?: Array<
-    'reviewNote' | 'expiresAt' | 'reviewOnRelist' | 'freeFrom' | 'changesSubmittedAt'
-  >;
+  unset?: Array<'reviewNote' | 'expiresAt' | 'reviewOnRelist' | 'freeFrom' | 'changesSubmittedAt'>;
 }
 
 /** A listing that went back to review, with the status it had before. */
@@ -291,7 +289,12 @@ export interface ListingRepository {
   /** A rented room, whose page stays open for the waiting list. */
   findRentedBySlug(slug: string): Promise<ListingRecord | null>;
   /** False unless the room is the landlord's and rented. A null date removes Coming soon. */
-  setFreeFrom(landlordUserId: string, id: string, freeFrom: string | null, now: Date): Promise<ListingRecord | null>;
+  setFreeFrom(
+    landlordUserId: string,
+    id: string,
+    freeFrom: string | null,
+    now: Date,
+  ): Promise<ListingRecord | null>;
   /** Stores the share image key and returns the one it replaced, if any. */
   setShareImageKey(id: string, key: string): Promise<string | null>;
   idsOwnedBy(landlordUserId: string): Promise<string[]>;
@@ -361,7 +364,8 @@ export interface ListingRepository {
 const PUBLIC_TIERS: VerificationTier[] = ['documents_checked', 'visited'];
 
 /** The date in South Africa, as YYYY-MM-DD. */
-const sastDate = (now: Date): string => new Date(now.getTime() + 2 * 3_600_000).toISOString().slice(0, 10);
+const sastDate = (now: Date): string =>
+  new Date(now.getTime() + 2 * 3_600_000).toISOString().slice(0, 10);
 
 /** What is true of every room the public may see (D-01). */
 const shown = {

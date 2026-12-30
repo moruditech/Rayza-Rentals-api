@@ -63,7 +63,8 @@ export function createCodeRepository(getDb: () => Db): CodeRepository {
       );
       return doc?.attempts ?? Number.MAX_SAFE_INTEGER;
     },
-    consume: async (id, codeHash) => (await codes().deleteOne({ _id: id, codeHash })).deletedCount === 1,
+    consume: async (id, codeHash) =>
+      (await codes().deleteOne({ _id: id, codeHash })).deletedCount === 1,
     delete: async (id) => {
       await codes().deleteOne({ _id: id });
     },

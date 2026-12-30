@@ -15,7 +15,11 @@ describe('rent status', () => {
   });
 
   it('adds up every late month', () => {
-    const result = rentStatus({ ...base, today: '2026-12-15', payments: [paid('2026-10', 50_000)] });
+    const result = rentStatus({
+      ...base,
+      today: '2026-12-15',
+      payments: [paid('2026-10', 50_000)],
+    });
     expect(result).toMatchObject({ state: 'late', month: '2026-10', balanceCents: 550_000 });
   });
 

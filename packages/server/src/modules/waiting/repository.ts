@@ -92,7 +92,9 @@ export function createWaitingRepository(deps: {
       await entries().deleteMany({ landlordUserId });
     },
 
-    countsFor: async (landlordUserId: string): Promise<Array<{ listingId: string; count: number }>> =>
+    countsFor: async (
+      landlordUserId: string,
+    ): Promise<Array<{ listingId: string; count: number }>> =>
       (
         await entries()
           .aggregate<{ _id: string; count: number }>([

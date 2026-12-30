@@ -107,7 +107,9 @@ export function createLocationsService(deps: {
       const active = await repository.list({ activeOnly: true });
       const ids = new Set(active.map((place) => place.id));
       // A hidden town hides its areas too.
-      return active.filter((place) => place.parentId === null || ids.has(place.parentId)).map(toDto);
+      return active
+        .filter((place) => place.parentId === null || ids.has(place.parentId))
+        .map(toDto);
     },
 
     resolveArea: async (areaId) => {

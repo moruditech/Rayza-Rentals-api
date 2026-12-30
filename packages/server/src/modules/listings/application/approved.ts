@@ -37,7 +37,11 @@ export function createApprovedVersions(deps: {
     const before = await listings.readApprovedPrivate(record.id);
     const contact = (await listings.readSnapshot(record.id))?.contact;
     const property = await deps.properties.findOwned(record.landlordUserId, record.propertyId);
-    const ids = (photos: ListingRecord['photos']) => photos.map((photo) => photo.id).sort().join();
+    const ids = (photos: ListingRecord['photos']) =>
+      photos
+        .map((photo) => photo.id)
+        .sort()
+        .join();
     return (
       (record.rentCents ?? 0) > (approved.rentCents ?? 0) ||
       ids(record.photos) !== ids(approved.photos) ||

@@ -59,8 +59,7 @@ export function createModerationActions(deps: {
     find: async (listingId) => {
       const found = await listings.findForModeration(listingId);
       if (found === null) return null;
-      const { id, slug, landlordUserId, status, areaName, roomType, rentCents, removed } =
-        found;
+      const { id, slug, landlordUserId, status, areaName, roomType, rentCents, removed } = found;
       return { id, slug, landlordUserId, status, areaName, roomType, rentCents, removed };
     },
     clearFlag: (id) => apply(id, 'clearFlag'),

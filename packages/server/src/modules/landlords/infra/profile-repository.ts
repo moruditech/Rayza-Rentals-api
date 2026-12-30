@@ -192,8 +192,7 @@ export function createProfileRepository(deps: {
       await profiles().updateOne(
         { _id: doc._id },
         {
-          $set:
-            channel === 'mobile' ? { mobileConfirmedAt: now } : { whatsappConfirmedAt: now },
+          $set: channel === 'mobile' ? { mobileConfirmedAt: now } : { whatsappConfirmedAt: now },
         },
       );
       return true;

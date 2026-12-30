@@ -75,8 +75,7 @@ export function createLandlordsService(deps: {
     confirmedNumbers: (userId) => repository.confirmedNumbers(userId),
     confirmNumber: (userId, channel, number) =>
       repository.confirmNumber(userId, channel, number, deps.clock.now()),
-    hasWhatsappNumber: (number, exceptUserId) =>
-      repository.hasWhatsappNumber(number, exceptUserId),
+    hasWhatsappNumber: (number, exceptUserId) => repository.hasWhatsappNumber(number, exceptUserId),
 
     updateDisplayName: async (userId, displayName) => {
       if (!(await repository.setDisplayName(userId, displayName, deps.clock.now()))) return;

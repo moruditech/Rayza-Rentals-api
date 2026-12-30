@@ -41,8 +41,7 @@ export function createWaitingService(deps: {
     },
 
     /** Answers the same whether or not the link matched, so it reveals nothing. */
-    unsubscribe: (token: string): Promise<void> =>
-      deps.repository.removeByToken(hashToken(token)),
+    unsubscribe: (token: string): Promise<void> => deps.repository.removeByToken(hashToken(token)),
 
     counts: (landlordUserId: string) => deps.repository.countsFor(landlordUserId),
 
