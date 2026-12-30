@@ -32,7 +32,16 @@ describe('only public rooms are listed (D-01, FR-T1)', () => {
     expect(await slugs()).toContain(room.slug);
   });
 
-  it.each(['draft', 'pending_review', 'paused', 'rented', 'expired', 'suspended', 'flagged'])(
+  it('keeps the page of a rented room, marked as taken, and leaves it out of search', async () => {
+    const room = await publishRoom(env);
+    await setStatusDirectly(env.h, room.listingId, 'rented');
+    expect(await slugs()).not.toContain(room.slug);
+    const response = await env.h.get(`/api/listings/${room.slug}`);
+    expect(response.status).toBe(200);
+    expect(body<PublicListingDto>(response).taken).toBe(true);
+  });
+
+  it.each(['draft', 'pending_review', 'paused', 'expired', 'suspended', 'flagged'])(
     'hides a %s room',
     async (status) => {
       const room = await publishRoom(env);

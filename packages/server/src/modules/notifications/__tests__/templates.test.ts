@@ -29,7 +29,9 @@ describe('email templates', () => {
 
   it('gives each email a plain subject, a greeting and a text and HTML body', () => {
     for (const name of TEMPLATE_NAMES) {
-      const email = renderTemplate(name, { token: 'tok', code: '123456' }, context);
+      const url = 'https://rayza.example/page';
+      const data = { token: 'tok', code: '123456', url, unsubscribeUrl: url };
+      const email = renderTemplate(name, data, context);
       expect(email.subject.length).toBeGreaterThan(5);
       expect(email.text).toContain('Hello Thabo,');
       if (name === 'login_code') expect(email.text).toContain('123456');
