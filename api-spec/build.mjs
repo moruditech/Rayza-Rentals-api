@@ -207,6 +207,18 @@ const schemas = {
   }),
   WaitingCounts: obj({ items: arr(obj({ listingId: str, count: int })) }),
   RentSummaries: obj({ items: arr(obj(rentSummary)) }),
+  ReceiptCheck: obj({
+    receiptNumber: str,
+    status: { type: 'string', enum: ['recorded', 'cancelled'] },
+    month: str,
+    amountCents: int,
+    paidOn: day,
+    method: { type: 'string', enum: ['cash', 'eft'] },
+    landlord: str,
+    tenantInitials: str,
+    room: str,
+    changedOn: nul(day),
+  }),
   TenancyReply: obj({ tenancy: nul(ref('Tenancy')) }),
   Tenancy: obj({
     ...rentSummary,
@@ -219,6 +231,10 @@ const schemas = {
       obj({
         id: str,
         receiptNumber: str,
+        code: str,
+        landlord: str,
+        room: str,
+        changedOn: nul(day),
         month: str,
         amountCents: int,
         paidOn: day,
@@ -571,6 +587,7 @@ op('post', '/api/waiting-list/unsubscribe', 'Leave a waiting list with the email
   body: z.object({ token: z.string() }),
   status: 204,
 });
+op('get', '/api/receipts/{code}', 'Check a rent receipt', { response: ref('ReceiptCheck') });
 op('get', '/api/me/waiting-list', 'How many are waiting for each room', {
   auth: L,
   response: ref('WaitingCounts'),

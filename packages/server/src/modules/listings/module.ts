@@ -1,4 +1,4 @@
-import type { ContactChannel, ListingStatus } from '../../shared/index.js';
+import type { ContactChannel, ListingStatus, RoomType } from '../../shared/index.js';
 import type { AppModule } from '../../app/module.js';
 import type { Platform } from '../../app/platform.js';
 import type { AuditApi } from '../audit/index.js';
@@ -11,7 +11,11 @@ import {
   type ModerationActions,
 } from './application/moderation-actions.js';
 import { createFreshnessActions, type FreshnessActions } from './application/freshness.js';
-import { createExpireJob, createConsistencyJob, createPhotoPurgeJob } from './jobs/freshness.jobs.js';
+import {
+  createExpireJob,
+  createConsistencyJob,
+  createPhotoPurgeJob,
+} from './jobs/freshness.jobs.js';
 import { createListingsService, type DocumentsGate } from './application/listings-service.js';
 import { registerPublicListingRoutes } from './api/public.routes.js';
 import { createPublicService } from './application/public-service.js';
@@ -40,6 +44,8 @@ export interface ListingsApi {
     landlordUserId: string,
     id: string,
   ): Promise<{ id: string; status: ListingStatus } | null>;
+  /** "Single room in Klarinet", for a room the landlord owns. */
+  roomName(landlordUserId: string, id: string): Promise<string>;
   /** The WhatsApp or call link for a public room. The only place a number leaves the server (FR-S4). */
   getPublicContact(
     slug: string,
@@ -49,6 +55,13 @@ export interface ListingsApi {
   readonly moderation: ModerationActions;
   readonly freshness: FreshnessActions;
 }
+
+const ROOM_TYPE_NAMES: Record<RoomType, string> = {
+  single_room: 'Single room',
+  bachelor_flat: 'Bachelor flat',
+  shared_room: 'Shared room',
+  room_with_bathroom: 'Room with bathroom',
+};
 
 export function createListingsModule(
   platform: Platform,
@@ -178,6 +191,11 @@ export function createListingsModule(
     ownedRoom: async (userId, id) => {
       const record = await listingsRepo.findOwned(userId, id);
       return record === null ? null : { id: record.id, status: record.status };
+    },
+    roomName: async (userId, id) => {
+      const record = await listingsRepo.findOwned(userId, id);
+      const type = record?.roomType ? ROOM_TYPE_NAMES[record.roomType] : 'Room';
+      return record === null ? 'Room' : `${type} in ${record.areaName}`;
     },
     getPublicContact: publicReads.contactLink,
     idsOwnedBy: (userId) => listingsRepo.idsOwnedBy(userId),

@@ -41,6 +41,30 @@ export interface RentSummaryDto {
 export interface PaymentDto extends PaymentCreate {
   id: string;
   receiptNumber: string;
+  /** The secret that lets anyone holding the receipt check it. */
+  code: string;
+  /** The names printed on the receipt, the same ones the check page shows. */
+  landlord: string;
+  room: string;
+  /** The day a detail on the receipt was last changed. */
+  changedOn: string | null;
+}
+
+export const RECEIPT_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+export const RECEIPT_CODE_LENGTH = 12;
+
+/** What anyone with the code can see. No phone number or address, and only the tenant's initials. */
+export interface ReceiptCheckDto {
+  receiptNumber: string;
+  status: 'recorded' | 'cancelled';
+  month: string;
+  amountCents: number;
+  paidOn: string;
+  method: (typeof PAYMENT_METHODS)[number];
+  landlord: string;
+  tenantInitials: string;
+  room: string;
+  changedOn: string | null;
 }
 
 export interface TenancyDto extends TenantCreate, RentSummaryDto {

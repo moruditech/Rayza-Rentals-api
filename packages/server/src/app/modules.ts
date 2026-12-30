@@ -71,7 +71,11 @@ export function createModules(platform: Platform): ModuleSet {
     listings: listings.api,
     notifications: notifications.api,
   });
-  const rent = createRentModule(platform, { listings: listings.api, audit: audit.api });
+  const rent = createRentModule(platform, {
+    listings: listings.api,
+    landlords: landlords.api,
+    audit: audit.api,
+  });
   const identity = createIdentityModule(platform, {
     audit: audit.api,
     notifications: notifications.api,

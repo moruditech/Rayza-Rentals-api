@@ -11,8 +11,12 @@ export interface TenancyData extends TenantCreate {
   earlierRents: Array<{ before: string; rentCents: number }>;
   /** How many receipt numbers have been used. A deleted payment's number is not used again. */
   issued: number;
-  payments: PaymentDto[];
+  payments: StoredPayment[];
 }
+
+/** Payments recorded before receipts could be checked have no code or printed names yet. */
+export type StoredPayment = Omit<PaymentDto, 'code' | 'landlord' | 'room' | 'changedOn'> &
+  Partial<Pick<PaymentDto, 'code' | 'landlord' | 'room'>> & { changedOn?: string | null };
 
 export interface Tenancy {
   id: string;

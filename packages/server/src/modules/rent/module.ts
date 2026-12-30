@@ -2,8 +2,11 @@ import type { Request } from 'express';
 import type { AppModule } from '../../app/module.js';
 import type { Platform } from '../../app/platform.js';
 import { AppError, paymentCreateSchema, tenantCreateSchema } from '../../shared/index.js';
+import { rateLimit } from '../../platform/rate-limit/index.js';
 import type { AuditApi } from '../audit/index.js';
+import type { LandlordsApi } from '../landlords/index.js';
 import type { ListingsApi } from '../listings/index.js';
+import { createReceiptRepository, RECEIPTS_COLLECTION } from './receipts.js';
 import { createTenancyRepository, TENANCIES_COLLECTION } from './repository.js';
 import { createRentService } from './service.js';
 
@@ -16,14 +19,20 @@ const paymentId = (req: Request): string => String(req.params['paymentId'] ?? ''
 
 export function createRentModule(
   platform: Platform,
-  modules: { listings: ListingsApi; audit: AuditApi },
+  modules: { listings: ListingsApi; landlords: LandlordsApi; audit: AuditApi },
 ): { module: AppModule } {
   const tenancies = createTenancyRepository({
     getDb: () => platform.db.get(),
     cipher: platform.crypto.fieldCipher,
   });
+  const receipts = createReceiptRepository({
+    getDb: () => platform.db.get(),
+    cipher: platform.crypto.fieldCipher,
+  });
   const service = createRentService({
     tenancies,
+    receipts,
+    landlordName: async (id) => (await modules.landlords.getProfile(id))?.displayName ?? 'Landlord',
     listings: modules.listings,
     audit: modules.audit,
     clock: platform.clock,
@@ -31,9 +40,25 @@ export function createRentModule(
 
   const module: AppModule = {
     name: 'rent',
-    collections: [TENANCIES_COLLECTION],
-    registerIndexes: (db) => tenancies.ensureIndexes(db),
-    registerRoutes: ({ landlord }) => {
+    collections: [TENANCIES_COLLECTION, RECEIPTS_COLLECTION],
+    registerIndexes: async (db) => {
+      await tenancies.ensureIndexes(db);
+      await receipts.ensureIndexes(db);
+    },
+    registerRoutes: ({ landlord, public: open }) => {
+      // Codes are too long to guess. The limit stops anyone trying.
+      open.get(
+        '/receipts/:code',
+        rateLimit({
+          limiter: platform.limiters.database('receipt:check', { windowMs: 3_600_000, max: 30 }),
+          key: (req) => req.clientIp,
+        }),
+        async (req, res) => {
+          const receipt = await service.check(String(req.params['code'] ?? ''));
+          if (receipt === null) throw new AppError('NOT_FOUND');
+          res.json(receipt);
+        },
+      );
       landlord.get('/rent', async (req, res) => {
         res.json({ items: await service.summaries(userId(req)) });
       });
@@ -59,12 +84,7 @@ export function createRentModule(
       landlord.patch('/rent/:listingId/payments/:paymentId', async (req, res) => {
         const payment = paymentCreateSchema.parse(req.body ?? {});
         res.json({
-          tenancy: await service.editPayment(
-            userId(req),
-            listingId(req),
-            paymentId(req),
-            payment,
-          ),
+          tenancy: await service.editPayment(userId(req), listingId(req), paymentId(req), payment),
         });
       });
       landlord.delete('/rent/:listingId/payments/:paymentId', async (req, res) => {
