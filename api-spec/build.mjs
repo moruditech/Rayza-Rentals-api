@@ -639,8 +639,12 @@ op('post', '/api/me/verifications/visit-request', 'Ask for a visit', {
 
 op('post', '/api/admin/auth/login', 'Administrator sign-in', {
   body: S.adminLoginSchema,
-  // No cookie yet: the challenge goes to /api/admin/auth/login/code with the emailed code.
-  response: obj({ twoStep: bool, challenge: str }),
+  // Sets the rayza_admin_sid cookie, unless a code is needed: then a challenge is returned instead.
+  response: {
+    type: 'object',
+    properties: { twoStep: bool, challenge: str },
+    required: ['twoStep'],
+  },
   limit: 'growing delays after failures',
 });
 paths['/api/admin/auth/login'].post.parameters = [{ $ref: '#/components/parameters/RayzaRequest' }];
@@ -657,7 +661,10 @@ op('post', '/api/admin/auth/login/resend', 'Email a new sign-in code', {
 for (const path of ['/api/admin/auth/login/code', '/api/admin/auth/login/resend']) {
   paths[path].post.parameters = [{ $ref: '#/components/parameters/RayzaRequest' }];
 }
-for (const [base, auth, who] of [['/api/me/two-step', L, 'landlord']]) {
+for (const [base, auth, who] of [
+  ['/api/me/two-step', L, 'landlord'],
+  ['/api/admin/security/two-step', A, 'super administrator'],
+]) {
   op('post', `${base}/start`, `Turn on two-step (${who}): check the password, email a code`, {
     auth,
     body: S.passwordOnlySchema,

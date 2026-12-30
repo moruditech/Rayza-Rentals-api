@@ -18,8 +18,10 @@ export async function getAccount(
     role,
     staffRole: user?.staffRole ?? null,
     ...profile,
-    // Staff are always asked for the code.
-    twoStep: role === 'admin' || user?.twoStep === true,
+    // Staff other than super administrators are always asked for the code.
+    twoStep:
+      user?.twoStep === true ||
+      ((user?.staffRole ?? 'super_admin') !== 'super_admin' && role === 'admin'),
   };
 }
 

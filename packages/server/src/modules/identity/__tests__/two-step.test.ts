@@ -125,14 +125,24 @@ describe('two-step sign-in', () => {
     expect(sessionCookie(await login(user))).not.toBeNull();
   });
 
-  it('always asks administrators for the code', async () => {
+  it('works for administrators', async () => {
     const email = 'two.step.admin@example.com';
     await h.running.composition.apis?.identity.createAdmin({
       fullName: 'Two Step Admin',
       email,
       password: STRONG_PASSWORD,
     });
-    const first = await h.post('/api/admin/auth/login', { email, password: STRONG_PASSWORD });
+    const password = STRONG_PASSWORD;
+    const cookie = sessionCookie(await h.post('/api/admin/auth/login', { email, password })) ?? '';
+    const started = await h.post('/api/admin/security/two-step/start', { password }, { cookie });
+    const confirmed = await h.post(
+      '/api/admin/security/two-step/confirm',
+      { challenge: challengeOf(started), code: codeFor(email) },
+      { cookie },
+    );
+    expect(confirmed.body).toMatchObject({ twoStep: true });
+
+    const first = await h.post('/api/admin/auth/login', { email, password });
     expect(first.body).toMatchObject({ twoStep: true });
     expect(sessionCookie(first)).toBeNull();
     const second = await h.post('/api/admin/auth/login/code', {

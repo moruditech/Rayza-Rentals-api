@@ -14,10 +14,9 @@ import {
 } from './throttle-service.js';
 import { sendChallenge, verifyChallenge } from './two-step.js';
 
-export interface AdminLoginResult {
-  twoStep: true;
-  challenge: string;
-}
+export type AdminLoginResult =
+  | (StartedSession & { twoStep: false })
+  | { twoStep: true; challenge: string };
 
 /** A full administrator session. Never persistent. */
 async function adminSession(deps: IdentityDeps, userId: string): Promise<StartedSession> {
@@ -37,7 +36,10 @@ async function adminSession(deps: IdentityDeps, userId: string): Promise<Started
   return session;
 }
 
-/** Administrator sign-in: email and password, then an emailed code. Staff see personal information, so always. */
+/**
+ * Administrator sign-in: email and password, then an emailed code. Staff are always asked for the code.
+ * A super administrator is asked only after turning two-step on.
+ */
 export async function adminLogin(
   deps: IdentityDeps,
   input: { email: string; password: string },
@@ -63,7 +65,10 @@ export async function adminLogin(
   }
 
   await clearAccountThrottle(deps, accountKey);
-  return { twoStep: true, challenge: await sendChallenge(deps, user.id, 'login', false) };
+  if (user.staffRole !== 'super_admin' || user.twoStep) {
+    return { twoStep: true, challenge: await sendChallenge(deps, user.id, 'login', false) };
+  }
+  return { twoStep: false, ...(await adminSession(deps, user.id)) };
 }
 
 export async function adminLoginWithCode(

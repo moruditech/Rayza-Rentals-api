@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  lastEmailTo,
   newLandlord,
   registerVerified,
   sessionCookie,
@@ -40,13 +39,10 @@ async function newAdmin() {
 }
 
 async function adminSignIn(admin: { email: string; password: string }) {
-  const first = await h.post('/api/admin/auth/login', {
+  const response = await h.post('/api/admin/auth/login', {
     email: admin.email,
     password: admin.password,
   });
-  const { challenge } = first.body as { challenge: string };
-  const code = /\b\d{6}\b/.exec(lastEmailTo(h.emails, admin.email).text)?.[0] ?? '';
-  const response = await h.post('/api/admin/auth/login/code', { challenge, code });
   const cookie = sessionCookie(response);
   if (response.status !== 200 || cookie === null)
     throw new Error(`Admin sign-in failed: ${response.status}`);
@@ -96,6 +92,7 @@ describe('administrator sign-in', () => {
   it('signs in with a non-persistent 8 hour cookie', async () => {
     const admin = await newAdmin();
     const { cookie, response } = await adminSignIn(admin);
+    expect(response.body).toEqual({ twoStep: false });
     expect(sessionCookieHeader(response)).not.toMatch(/Max-Age|Expires/i);
 
     const meResponse = await h.get('/api/admin/me', { cookie });
