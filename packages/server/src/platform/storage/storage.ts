@@ -8,21 +8,10 @@ import {
 import { AppError } from '../../shared/index.js';
 import type { AppConfig, IntegrationStatus, R2Config } from '../config/types.js';
 import type { Logger } from '../logging/logger.js';
+import type { ObjectBucket, PutOptions } from './bucket.js';
 import { cloudinaryBucket, cloudinaryPublicUrl, type Fetch } from './cloudinary.js';
 
-export interface PutOptions {
-  readonly contentType: string;
-  /** For public images: long cache lifetimes (Detailed Design 3.3). */
-  readonly cacheControl?: string;
-}
-
-export interface ObjectBucket {
-  put(key: string, body: Buffer, options: PutOptions): Promise<void>;
-  /** Throws AppError NOT_FOUND if the object does not exist. */
-  get(key: string): Promise<Buffer>;
-  /** Succeeds if the object is already gone. */
-  delete(key: string): Promise<void>;
-}
+export type { ObjectBucket, PutOptions };
 
 /** Object storage port (Architecture 3.3, platform/storage). Keys must be unique per upload: R2 limits repeated writes to one key. */
 export interface ObjectStorage {

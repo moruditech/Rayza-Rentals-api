@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppError } from '../../shared/index.js';
 import type { CloudinaryConfig } from '../config/types.js';
-import type { ObjectBucket } from './storage.js';
+import type { ObjectBucket } from './bucket.js';
 
 const API = 'https://api.cloudinary.com/v1_1';
 const DELIVERY = 'https://res.cloudinary.com';

@@ -1,12 +1,12 @@
 import { randomInt } from 'node:crypto';
 import type { Collection, Db } from 'mongodb';
-import type { FieldCipher } from '../../platform/crypto/field-cipher.js';
-import { hashToken } from '../../platform/crypto/tokens.js';
+import type { FieldCipher } from '../../../platform/crypto/field-cipher.js';
+import { hashToken } from '../../../platform/crypto/tokens.js';
 import {
   RECEIPT_CODE_ALPHABET,
   RECEIPT_CODE_LENGTH,
   type ReceiptCheckDto,
-} from '../../shared/index.js';
+} from '../../../shared/index.js';
 
 export const RECEIPTS_COLLECTION = 'rentReceipts';
 

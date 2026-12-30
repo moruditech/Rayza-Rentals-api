@@ -4,7 +4,7 @@ import type { Platform } from '../../app/platform.js';
 import { AppError, waitingJoinSchema } from '../../shared/index.js';
 import type { ListingsApi } from '../listings/index.js';
 import type { NotificationsApi } from '../notifications/index.js';
-import { createWaitingRepository, WAITING_COLLECTION } from './repository.js';
+import { createWaitingRepository, WAITING_COLLECTION } from './infra/repository.js';
 import { createWaitingService } from './service.js';
 
 const HOUR = 3_600_000;

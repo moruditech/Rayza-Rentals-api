@@ -1,6 +1,6 @@
 import { Binary, ObjectId, type Collection, type Db } from 'mongodb';
-import type { BlindIndex } from '../../platform/crypto/blind-index.js';
-import type { FieldCipher } from '../../platform/crypto/field-cipher.js';
+import type { BlindIndex } from '../../../platform/crypto/blind-index.js';
+import type { FieldCipher } from '../../../platform/crypto/field-cipher.js';
 
 export const WAITING_COLLECTION = 'waitingList';
 const KEPT_SECONDS = 90 * 86_400;

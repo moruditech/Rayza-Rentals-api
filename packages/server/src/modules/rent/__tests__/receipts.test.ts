@@ -1,8 +1,8 @@
 // The fakes below answer at once, so they have nothing to await.
 /* eslint-disable @typescript-eslint/require-await */
 import { describe, expect, it } from 'vitest';
-import { createReceiptRepository } from '../receipts.js';
-import type { Tenancy, TenancyData, TenancyRepository } from '../repository.js';
+import { createReceiptRepository } from '../infra/receipts.js';
+import type { Tenancy, TenancyData, TenancyRepository } from '../infra/repository.js';
 import { createRentService, initials } from '../service.js';
 
 /** Just enough of a collection for the receipt records. */

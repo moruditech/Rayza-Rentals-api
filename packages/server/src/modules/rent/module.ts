@@ -6,8 +6,8 @@ import { rateLimit } from '../../platform/rate-limit/index.js';
 import type { AuditApi } from '../audit/index.js';
 import type { LandlordsApi } from '../landlords/index.js';
 import type { ListingsApi } from '../listings/index.js';
-import { createReceiptRepository, RECEIPTS_COLLECTION } from './receipts.js';
-import { createTenancyRepository, TENANCIES_COLLECTION } from './repository.js';
+import { createReceiptRepository, RECEIPTS_COLLECTION } from './infra/receipts.js';
+import { createTenancyRepository, TENANCIES_COLLECTION } from './infra/repository.js';
 import { createRentService } from './service.js';
 
 const userId = (req: Request): string => {

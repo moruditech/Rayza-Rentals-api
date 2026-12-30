@@ -1,6 +1,6 @@
 import { ObjectId, type Collection, type Db } from 'mongodb';
-import type { FieldCipher } from '../../platform/crypto/field-cipher.js';
-import type { PaymentDto, TenantCreate } from '../../shared/index.js';
+import type { FieldCipher } from '../../../platform/crypto/field-cipher.js';
+import type { PaymentDto, TenantCreate } from '../../../shared/index.js';
 
 export const TENANCIES_COLLECTION = 'tenancies';
 

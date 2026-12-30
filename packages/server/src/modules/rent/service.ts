@@ -9,8 +9,8 @@ import {
 import type { Clock } from '../../platform/clock/index.js';
 import type { AuditApi } from '../audit/index.js';
 import type { ListingsApi } from '../listings/index.js';
-import { newReceiptCode, type ReceiptRepository } from './receipts.js';
-import type { StoredPayment, Tenancy, TenancyData, TenancyRepository } from './repository.js';
+import { newReceiptCode, type ReceiptRepository } from './infra/receipts.js';
+import type { StoredPayment, Tenancy, TenancyData, TenancyRepository } from './infra/repository.js';
 import { rentStatus } from './status.js';
 
 const MAX_PAYMENTS = 600;

@@ -4,7 +4,7 @@ import { generateToken, hashToken } from '../../platform/crypto/index.js';
 import { enforceLimit, type RateLimiter } from '../../platform/rate-limit/index.js';
 import type { ListingsApi } from '../listings/index.js';
 import type { NotificationsApi } from '../notifications/index.js';
-import type { WaitingRepository } from './repository.js';
+import type { WaitingRepository } from './infra/repository.js';
 
 /** A limit per room, so the list cannot be used to flood mailboxes. */
 const MAX_PER_ROOM = 200;
