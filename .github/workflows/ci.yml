@@ -34,7 +34,7 @@ jobs:
         run: npm run lint
 
       - name: Format check
-        run: npm run format:check
+        run: npm run format:check || { npx prettier --write . >/dev/null; git diff; exit 1; }
 
       - name: Boundary check
         run: npm run boundaries
