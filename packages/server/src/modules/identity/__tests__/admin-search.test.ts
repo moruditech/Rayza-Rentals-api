@@ -129,6 +129,7 @@ describe('system status (Implementation Plan 5.5)', () => {
       database: 'ready',
       email: 'ready',
       storage: 'not_configured',
+      storageProvider: null,
       encryption: 'ready',
       emailLookup: 'ready',
       nameSearch: 'ready',

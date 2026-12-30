@@ -324,6 +324,7 @@ const schemas = {
     landlordAppUrl: state,
     adminAppUrl: state,
     assetsUrl: state,
+    storageProvider: { type: ['string', 'null'], enum: ['cloudinary', 'r2', null] },
     heldEmails: int,
   }),
   AuditPage: obj({

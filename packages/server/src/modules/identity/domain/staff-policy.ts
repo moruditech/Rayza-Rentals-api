@@ -11,7 +11,6 @@ const BOTH: readonly StaffRole[] = ['reviewer', 'field_agent'];
 const RULES: ReadonlyArray<[method: string, path: RegExp, roles: readonly StaffRole[]]> = [
   ['GET', /^\/me$/, BOTH],
   ['GET', /^\/stats$/, BOTH],
-  ['GET', /^\/system\/status$/, BOTH],
   ['GET', /^\/landlords\/search$/, BOTH],
   ['GET', /^\/landlords\/[^/]+$/, BOTH],
   ['GET', /^\/landlords\/[^/]+\/rooms$/, BOTH],

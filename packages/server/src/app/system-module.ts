@@ -26,7 +26,10 @@ export function createSystemModule(
           publicSiteUrl: set(config.publicSiteUrl !== null),
           landlordAppUrl: set(config.landlordAppUrl !== null),
           adminAppUrl: set(config.adminAppUrl !== null),
-          assetsUrl: set(config.assetsUrl !== null),
+          // Cloudinary builds its own photo links, so ASSETS_URL is only needed with R2.
+          assetsUrl: set(config.cloudinary !== null || config.assetsUrl !== null),
+          storageProvider:
+            config.cloudinary !== null ? 'cloudinary' : config.r2 !== null ? 'r2' : null,
           heldEmails: await modules.notifications.pendingCount(),
         });
       });

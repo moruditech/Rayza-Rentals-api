@@ -89,6 +89,7 @@ export interface SystemStatusDto {
   landlordAppUrl: IntegrationState;
   adminAppUrl: IntegrationState;
   assetsUrl: IntegrationState;
+  storageProvider: 'cloudinary' | 'r2' | null;
   heldEmails: number;
 }
 
