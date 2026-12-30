@@ -15,8 +15,7 @@ import {
 import { sendChallenge, verifyChallenge } from './two-step.js';
 
 export type AdminLoginResult =
-  | (StartedSession & { twoStep: false })
-  | { twoStep: true; challenge: string };
+  (StartedSession & { twoStep: false }) | { twoStep: true; challenge: string };
 
 /** A full administrator session. Never persistent. */
 async function adminSession(deps: IdentityDeps, userId: string): Promise<StartedSession> {

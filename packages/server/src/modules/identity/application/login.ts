@@ -18,8 +18,7 @@ export interface LoginInput {
 }
 
 export type LoginResult =
-  | (StartedSession & { twoStep: false; userId: string })
-  | { twoStep: true; challenge: string };
+  (StartedSession & { twoStep: false; userId: string }) | { twoStep: true; challenge: string };
 
 /**
  * Signs a landlord in with an email address or mobile number and a password (FR-L1, SDD 4.5).
