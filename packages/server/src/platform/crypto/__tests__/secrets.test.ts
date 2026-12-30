@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createPasswordHasher, ARGON2_OPTIONS } from '../password-hasher.js';
 import { generateToken, hashToken, tokenMatchesHash } from '../tokens.js';
 import argon2 from 'argon2';

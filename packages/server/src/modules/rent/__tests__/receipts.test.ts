@@ -1,3 +1,5 @@
+// The fakes below answer at once, so they have nothing to await.
+/* eslint-disable @typescript-eslint/require-await */
 import { describe, expect, it } from 'vitest';
 import { createReceiptRepository } from '../receipts.js';
 import type { Tenancy, TenancyData, TenancyRepository } from '../repository.js';
@@ -31,7 +33,7 @@ function fakeDb() {
 
 const cipher = {
   encryptJson: async (value: unknown) => Buffer.from(JSON.stringify(value)),
-  decryptJson: async (value: Buffer) => JSON.parse(value.toString()),
+  decryptJson: async (value: Buffer) => JSON.parse(value.toString()) as unknown,
 } as never;
 
 function setup() {

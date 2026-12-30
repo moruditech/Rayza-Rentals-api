@@ -15,9 +15,9 @@ function setup(reply: () => Response = () => new Response('bytes')) {
   const storage = createObjectStorage({
     config: loadConfig(ENV),
     logger,
-    fetch: async (url, init) => {
-      calls.push({ url: String(url), init: init ?? {} });
-      return reply();
+    fetch: (url, init) => {
+      calls.push({ url: url instanceof Request ? url.url : String(url), init: init ?? {} });
+      return Promise.resolve(reply());
     },
   });
   return { storage, calls };

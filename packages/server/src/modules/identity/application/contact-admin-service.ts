@@ -1,5 +1,5 @@
 import { enforceLimit } from '../../../platform/rate-limit/index.js';
-import { AppError, type contactAdminSchema } from '../../../shared/index.js';
+import type { contactAdminSchema } from '../../../shared/index.js';
 import type { z } from 'zod';
 import type { RateLimiter } from '../../../platform/rate-limit/index.js';
 import type { ContactAdminRepository } from '../infra/contact-admin-repository.js';

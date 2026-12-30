@@ -55,8 +55,8 @@ describe('availability (FR-L7, FR-S1, FR-S2)', () => {
     const shown = await env.h.get(`/api/availability/${token}`);
     const doc = await listingDoc(env.h, room.listingId);
     expect(shown.body).toMatchObject({
-      roomType: doc?.['roomType'],
-      rentCents: doc?.['rentCents'],
+      roomType: doc?.['roomType'] as unknown,
+      rentCents: doc?.['rentCents'] as unknown,
     });
     expect((await env.h.get(`/api/availability/${token}`)).status).toBe(200);
     const answer = await env.h.post(`/api/availability/${token}`, { answer: 'available' });
