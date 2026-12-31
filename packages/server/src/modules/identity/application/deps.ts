@@ -16,6 +16,7 @@ export interface IdentityDeps {
   sessions: SessionRepository;
   verificationTokens: TokenRepository;
   resetTokens: TokenRepository;
+  emailChangeTokens: TokenRepository;
   loginCodes: CodeRepository;
   throttles: ThrottleRepository;
   clock: Clock;

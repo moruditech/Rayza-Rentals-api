@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { emailSchema } from './common.js';
+import { emailSchema, personNameSchema, saMobileSchema } from './common.js';
 import type { ListingStatus, RoomType } from '../enums/index.js';
 
 /** Availability, account actions and statistics (FR-L7, FR-A3, FR-A7, FR-A8, NFR-L4). */
@@ -13,6 +13,21 @@ export const changeEmailSchema = z.object({
   /** How the administrator checked who was asking. */
   identityCheck: z.enum(['video_call', 'known_account_details', 'in_person']),
 });
+export const adminEditLandlordSchema = z
+  .object({
+    fullName: personNameSchema.optional(),
+    mobile: saMobileSchema.optional(),
+    /** null removes the separate WhatsApp number. */
+    whatsappNumber: saMobileSchema.nullable().optional(),
+    reason,
+  })
+  .refine(
+    (value) =>
+      value.fullName !== undefined ||
+      value.mobile !== undefined ||
+      value.whatsappNumber !== undefined,
+    'Nothing to change.',
+  );
 export const suspendSchema = z.object({ reason });
 export const deleteLandlordSchema = z.object({ confirm: z.literal('DELETE') });
 export const contactOutcomeSchema = z.object({ outcome: z.enum(['resolved', 'rejected']) });

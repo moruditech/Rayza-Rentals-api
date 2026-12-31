@@ -41,6 +41,8 @@ export async function updateAccount(
   userId: string,
   role: UserRole,
   update: AccountUpdate,
+  /** Set when staff make the change for the person. */
+  changedBy?: { id: string; role: 'admin' },
 ): Promise<AccountDto> {
   const before = await deps.users.loadProfile(userId);
 
@@ -88,7 +90,7 @@ export async function updateAccount(
     }
   }
   await deps.audit.record({
-    actor: { id: userId, role },
+    actor: changedBy ?? { id: userId, role },
     action: 'account.updated',
     entity: { type: 'user', id: userId },
     fields,

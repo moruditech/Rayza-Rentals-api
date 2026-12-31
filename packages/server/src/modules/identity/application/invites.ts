@@ -1,3 +1,4 @@
+import { startEmailChange } from './email-change.js';
 import { AppError, LEGAL_VERSIONS, type StaffDto, type StaffRole } from '../../../shared/index.js';
 import { generateToken, hashToken } from '../../../platform/crypto/index.js';
 import { INVITE_TOKEN_MS, INVITED_ACCOUNT_DAYS } from '../domain/constants.js';
@@ -113,7 +114,12 @@ export function createInviteService(deps: IdentityDeps, extra: { inviteTokens: T
     updateStaff: async (
       adminId: string,
       id: string,
-      change: { role?: StaffRole | undefined; disabled?: boolean | undefined },
+      change: {
+        role?: StaffRole | undefined;
+        disabled?: boolean | undefined;
+        fullName?: string | undefined;
+        email?: string | undefined;
+      },
     ): Promise<StaffDto> => {
       const user = await staffMember(id);
       // Also means the last super administrator cannot be lost: the one acting stays one.
@@ -142,6 +148,26 @@ export function createInviteService(deps: IdentityDeps, extra: { inviteTokens: T
       }
       if (change.disabled !== undefined) {
         await audit(adminId, change.disabled ? 'staff.disabled' : 'staff.enabled', 'user', id);
+      }
+      const profile = await deps.users.loadProfile(id);
+      if (change.fullName !== undefined && change.fullName !== profile.fullName) {
+        await deps.users.updateProfile(id, { fullName: change.fullName }, deps.clock.now());
+        await audit(adminId, 'staff.name_changed', 'user', id);
+      }
+      if (change.email !== undefined && change.email !== profile.email) {
+        if (user.status === 'invited') {
+          // Nobody has signed in yet: correct the address and invite it again.
+          try {
+            await deps.users.setEmail(id, change.email, deps.clock.now());
+          } catch (error) {
+            if (!(error instanceof DuplicateUserError)) throw error;
+            throw new AppError('CONFLICT', { fields: { email: [TAKEN.email] } });
+          }
+          await send(id, 'admin');
+        } else {
+          await startEmailChange(deps, id, 'admin', change.email);
+        }
+        await audit(adminId, 'staff.email_change_requested', 'user', id);
       }
       return toStaff(await staffMember(id));
     },

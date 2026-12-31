@@ -706,6 +706,58 @@ for (const [base, auth, who] of [
     response: ref('Account'),
   });
 }
+op('post', '/api/me/email', 'Ask to change my email address', {
+  auth: L,
+  body: S.changeOwnEmailSchema,
+  status: 202,
+  response: obj({ status: str }),
+});
+op('post', '/api/auth/confirm-email', 'Confirm a new email address (landlord)', {
+  body: S.verifyEmailSchema,
+  response: obj({ status: str }),
+});
+op('post', '/api/admin/auth/confirm-email', 'Confirm a new email address (staff)', {
+  body: S.verifyEmailSchema,
+  response: obj({ status: str }),
+});
+op('post', '/api/admin/auth/forgot-password', 'Staff ask for a reset link', {
+  body: S.forgotPasswordSchema,
+  status: 202,
+  response: obj({ status: str }),
+});
+op('post', '/api/admin/auth/reset-password', 'Staff set a new password from a link', {
+  body: S.resetPasswordSchema,
+  response: obj({ status: str }),
+});
+for (const path of ['confirm-email', 'forgot-password', 'reset-password'])
+  paths[`/api/admin/auth/${path}`].post.parameters = [
+    { $ref: '#/components/parameters/RayzaRequest' },
+  ];
+op('patch', '/api/admin/me', 'Change my name. Staff', {
+  auth: A,
+  body: S.updateStaffProfileSchema,
+  response: ref('Account'),
+});
+op('post', '/api/admin/me/password', 'Change my password. Staff', {
+  auth: A,
+  body: S.changePasswordSchema,
+  response: obj({ status: str }),
+});
+op('post', '/api/admin/me/email', 'Ask to change my email address. Staff', {
+  auth: A,
+  body: S.changeOwnEmailSchema,
+  status: 202,
+  response: obj({ status: str }),
+});
+op('post', '/api/admin/landlords/{id}/send-reset', 'Email a landlord a reset link. Super admin', {
+  auth: A,
+  status: 204,
+});
+op('patch', '/api/admin/landlords/{id}', 'Correct a landlord name or numbers. Super admin', {
+  auth: A,
+  body: S.adminEditLandlordSchema,
+  status: 204,
+});
 op('post', '/api/auth/accept-invite', 'A landlord confirms an account made by staff', {
   body: S.acceptInviteSchema,
   status: 204,

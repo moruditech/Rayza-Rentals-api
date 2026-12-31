@@ -28,6 +28,13 @@ export interface TemplateDataMap {
   listing_removed: { areaName: string; reason: string };
   availability_reminder: { token: string; areaName: string; days: string };
   email_changed_notice: Record<string, never>;
+  /** To the new address: the change happens only when this link is used. */
+  email_change_confirm: { url: string };
+  /** To the old address. */
+  email_change_notice: Record<string, never>;
+  staff_password_reset: { url: string };
+  account_details_changed: { reason: string };
+  account_deleted: Record<string, never>;
   account_suspended: { reason: string };
   account_reinstated: Record<string, never>;
   /** To people on a room's waiting list. Both addresses are on the tenant site. */
@@ -191,6 +198,47 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
       }),
     }),
   },
+  email_change_confirm: {
+    priority: 1,
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'Confirm your new email address',
+      ...layout({
+        name: recipientName,
+        intro: 'Confirm that this is the new email address for your Rayza Rentals account.',
+        buttonText: 'Confirm email address',
+        url: data.url,
+        outro: 'The link works once, for 24 hours. If you did not expect this, ignore it.',
+      }),
+    }),
+  },
+  email_change_notice: notice(
+    'A change of email address was requested',
+    () =>
+      'Someone asked to change the email address on your account. If this was not you, contact us now.',
+  ),
+  staff_password_reset: {
+    priority: 1,
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'Reset your password',
+      ...layout({
+        name: recipientName,
+        intro: 'We received a request to reset your Rayza Rentals admin password.',
+        buttonText: 'Set a new password',
+        url: data.url,
+        outro: 'The link works once, for 1 hour. If you did not ask for this, ignore this email.',
+      }),
+    }),
+  },
+  account_details_changed: notice<'account_details_changed'>(
+    'Your account details were changed',
+    (data) => `Our team changed your name or numbers. Reason: ${data.reason}`,
+  ),
+  account_deleted: notice(
+    'Your account was deleted',
+    () => 'Your Rayza Rentals account and data have been deleted, as asked with your password.',
+  ),
   password_reset: {
     priority: 1,
     needsLink: true,
@@ -318,10 +366,15 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
 };
 
 /** A short message about the account. */
-function notice<T extends 'email_changed_notice' | 'account_suspended' | 'account_reinstated'>(
-  subject: string,
-  intro: (data: TemplateDataMap[T]) => string,
-): TemplateDefinition<T> {
+function notice<
+  T extends
+    | 'email_changed_notice'
+    | 'email_change_notice'
+    | 'account_suspended'
+    | 'account_reinstated'
+    | 'account_details_changed'
+    | 'account_deleted',
+>(subject: string, intro: (data: TemplateDataMap[T]) => string): TemplateDefinition<T> {
   return {
     priority: 1,
     needsLink: true,

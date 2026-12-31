@@ -28,6 +28,8 @@ interface UserDoc {
   mobileIdx?: Buffer;
   /** Name tokens for admin partial search (Implementation Plan 8.5). */
   nameIdx: Buffer[];
+  /** A new address waiting to be confirmed. */
+  pendingEmail?: Buffer;
   passwordHash: string;
   passwordChangedAt?: Date;
   emailVerifiedAt?: Date;
@@ -124,6 +126,11 @@ export interface UserRepository {
     change: { adminId: string; method: string; reason: string },
     now: Date,
   ): Promise<void>;
+  setPendingEmail(id: string, email: string, now: Date): Promise<void>;
+  /** Makes the waiting address the account's address. False if none is waiting. */
+  confirmPendingEmail(id: string, now: Date): Promise<boolean>;
+  /** For an account nobody has signed in to yet. */
+  setEmail(id: string, email: string, now: Date): Promise<void>;
   remove(id: string): Promise<void>;
   reindex(): Promise<number>;
   /** Removes Contact Admin requests made with this account's number. Returns their ids. */
@@ -383,7 +390,66 @@ export function createUserRepository(deps: Deps): UserRepository {
               status: 'pending_email',
               updatedAt: now,
             },
+            $unset: { pendingEmail: '' },
             $push: { emailChanges: entry },
+          },
+        );
+      } catch (error) {
+        const field = duplicateField(error);
+        if (field !== null) throw new DuplicateUserError(field);
+        throw error;
+      }
+    },
+
+    setPendingEmail: async (id, email, now) => {
+      const objectId = new ObjectId(id);
+      await users().updateOne(
+        { _id: objectId },
+        { $set: { pendingEmail: await encrypt(email, objectId, 'pendingEmail'), updatedAt: now } },
+      );
+    },
+
+    confirmPendingEmail: async (id, now) => {
+      const objectId = new ObjectId(id);
+      const doc = await users().findOne({ _id: objectId });
+      if (doc?.pendingEmail === undefined) return false;
+      const email = await deps.cipher.decryptString(
+        doc.pendingEmail,
+        ctx('pendingEmail', objectId),
+      );
+      try {
+        await users().updateOne(
+          { _id: objectId },
+          {
+            $set: {
+              email: await encrypt(email, objectId, 'email'),
+              emailIdx: deps.blindIndex.email(email),
+              emailVerifiedAt: now,
+              updatedAt: now,
+            },
+            $unset: { pendingEmail: '' },
+          },
+        );
+      } catch (error) {
+        const field = duplicateField(error);
+        if (field !== null) throw new DuplicateUserError(field);
+        throw error;
+      }
+      return true;
+    },
+
+    setEmail: async (id, email, now) => {
+      const objectId = new ObjectId(id);
+      try {
+        await users().updateOne(
+          { _id: objectId },
+          {
+            $set: {
+              email: await encrypt(email, objectId, 'email'),
+              emailIdx: deps.blindIndex.email(email),
+              updatedAt: now,
+            },
+            $unset: { pendingEmail: '' },
           },
         );
       } catch (error) {

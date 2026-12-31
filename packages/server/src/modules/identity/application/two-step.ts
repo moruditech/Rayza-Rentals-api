@@ -131,8 +131,8 @@ export async function verifyChallenge(
   return { userId: record.userId, persistent: record.persistent };
 }
 
-/** A signed-in person proves the password again before two-step is turned on or off. */
-async function checkPassword(deps: IdentityDeps, auth: AuthContext, password: string) {
+/** A signed-in person proves the password again before a sensitive change. */
+export async function checkPassword(deps: IdentityDeps, auth: AuthContext, password: string) {
   const user = await deps.users.findById(auth.userId);
   if (user === null) throw new AppError('UNAUTHENTICATED');
   const key = `u:${user.id}`;

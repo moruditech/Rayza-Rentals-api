@@ -1,3 +1,5 @@
+import { updateAccount, type AccountUpdate } from './account.js';
+import { sendResetLink } from './password-reset.js';
 import { AppError, type ContactRequestDto } from '../../../shared/index.js';
 import { generateToken } from '../../../platform/crypto/index.js';
 import { EMAIL_VERIFICATION_TOKEN_MS } from '../domain/constants.js';
@@ -48,6 +50,40 @@ export function createAccountAdminService(
         action: 'contact_request.closed',
         entity: { type: 'contact_request', id },
         meta: { outcome },
+      });
+    },
+
+    /** Staff never see or set a password: the landlord gets the usual reset link. */
+    sendPasswordReset: async (adminId: string, userId: string): Promise<void> => {
+      const user = await landlord(userId);
+      if (user.status !== 'active') {
+        throw new AppError('CONFLICT', { message: 'This account is not confirmed yet.' });
+      }
+      if (!deps.notifications.canSend()) throw new AppError('FEATURE_UNAVAILABLE');
+      await sendResetLink(deps, user);
+      await audit(adminId, 'account.reset_link_sent', userId);
+    },
+
+    /** Corrects a landlord's name or numbers. The landlord is told why. */
+    editDetails: async (
+      adminId: string,
+      userId: string,
+      { reason, ...update }: AccountUpdate & { reason: string },
+    ): Promise<void> => {
+      await landlord(userId);
+      const before = await deps.users.loadProfile(userId);
+      const after = await updateAccount(deps, userId, 'landlord', update, {
+        id: adminId,
+        role: 'admin',
+      });
+      const changed = (['fullName', 'mobile', 'whatsappNumber'] as const).some(
+        (field) => before[field] !== after[field],
+      );
+      if (!changed) return;
+      await deps.notifications.enqueue({
+        template: 'account_details_changed',
+        to: await recipient(userId),
+        data: { reason },
       });
     },
 

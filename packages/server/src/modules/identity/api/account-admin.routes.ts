@@ -1,5 +1,6 @@
 import type { Request, Router } from 'express';
 import {
+  adminEditLandlordSchema,
   changeEmailSchema,
   contactOutcomeSchema,
   deleteLandlordSchema,
@@ -23,6 +24,15 @@ export function registerAccountAdminRoutes(router: Router, service: AccountAdmin
   router.post('/landlords/:id/change-email', async (req, res) => {
     const input = changeEmailSchema.parse(req.body ?? {});
     await service.changeEmail(requireAuth(req).userId, idOf(req), input);
+    res.status(204).end();
+  });
+  router.post('/landlords/:id/send-reset', async (req, res) => {
+    await service.sendPasswordReset(requireAuth(req).userId, idOf(req));
+    res.status(204).end();
+  });
+  router.patch('/landlords/:id', async (req, res) => {
+    const input = adminEditLandlordSchema.parse(req.body ?? {});
+    await service.editDetails(requireAuth(req).userId, idOf(req), input);
     res.status(204).end();
   });
   router.post('/landlords/:id/suspend', async (req, res) => {

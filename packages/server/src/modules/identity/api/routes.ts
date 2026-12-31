@@ -1,7 +1,11 @@
+import { confirmEmailChange, startEmailChange } from '../application/email-change.js';
 import type { Response, Router } from 'express';
 import {
   adminLoginSchema,
+  changeOwnEmailSchema,
   changePasswordSchema,
+  updateStaffProfileSchema,
+  type UserRole,
   codeSchema,
   passwordOnlySchema,
   resendCodeSchema,
@@ -18,6 +22,7 @@ import type { Logger } from '../../../platform/logging/index.js';
 import { getAccount, updateAccount } from '../application/account.js';
 import { adminLogin, adminLoginWithCode } from '../application/admin-auth.js';
 import {
+  checkPassword,
   confirmTwoStep,
   disableTwoStep,
   resendChallenge,
@@ -128,6 +133,57 @@ export function registerPublicRoutes(router: Router, context: RouteContext): voi
   });
 }
 
+/** Under /api/auth for landlords, /api/admin/auth for staff. No session: the token is the proof. */
+export function registerRecoveryRoutes(
+  router: Router,
+  base: string,
+  role: UserRole,
+  context: RouteContext,
+): void {
+  const { deps, logger } = context;
+
+  router.post(`${base}/confirm-email`, async (req, res) => {
+    const { token } = verifyEmailSchema.parse(req.body ?? {});
+    await confirmEmailChange(deps, role, token);
+    res.json({ status: 'email_changed' });
+  });
+
+  // Landlords have these two among the public routes already.
+  if (role !== 'admin') return;
+
+  router.post(`${base}/forgot-password`, async (req, res) => {
+    const { identifier } = forgotPasswordSchema.parse(req.body ?? {});
+    const { background } = await requestPasswordReset(deps, identifier, req.clientIp);
+    res.status(202).json({ status: 'ok' });
+    runInBackground(logger, 'forgot-password', background);
+  });
+
+  router.post(`${base}/reset-password`, async (req, res) => {
+    const { token, password } = resetPasswordSchema.parse(req.body ?? {});
+    await resetPassword(deps, token, password);
+    res.json({ status: 'password_changed' });
+  });
+}
+
+/** Sent before the data goes. A failed email does not stop the deletion. */
+async function tellAccountDeleted(
+  deps: IdentityDeps,
+  userId: string,
+  logger: Logger,
+): Promise<void> {
+  try {
+    const profile = await deps.users.loadProfile(userId);
+    await deps.notifications.sendNow({
+      id: `deleted-${userId}`,
+      template: 'account_deleted',
+      to: { userId, email: profile.email, name: profile.fullName },
+      data: {},
+    });
+  } catch (error) {
+    logger.warn('The deletion notice was not sent', { error });
+  }
+}
+
 /** Turning the emailed code on and off, for whoever is signed in. */
 function registerTwoStepRoutes(router: Router, base: string, context: RouteContext): void {
   const { deps } = context;
@@ -188,9 +244,19 @@ export function registerLandlordRoutes(router: Router, context: RouteContext): v
     res.json({ status: 'password_changed' });
   });
 
+  router.post('/email', async (req, res) => {
+    const auth = requireAuth(req);
+    const { email, password } = changeOwnEmailSchema.parse(req.body ?? {});
+    await withRetryAfter(res, () => checkPassword(deps, auth, password));
+    await startEmailChange(deps, auth.userId, auth.role, email);
+    res.status(202).json({ status: 'confirmation_sent' });
+  });
+
   router.delete('/', async (req, res) => {
     const auth = requireAuth(req);
-    deleteOwnAccountSchema.parse(req.body ?? {});
+    const { password } = deleteOwnAccountSchema.parse(req.body ?? {});
+    await withRetryAfter(res, () => checkPassword(deps, auth, password));
+    await tellAccountDeleted(deps, auth.userId, context.logger);
     await deps.landlords.deleteData({ userId: auth.userId });
     clearSessionCookie(res, context.secureCookies, 'landlord');
     res.status(204).end();
@@ -237,8 +303,34 @@ export function registerAdminAuthRoutes(router: Router, context: RouteContext): 
 export function registerAdminRoutes(router: Router, context: RouteContext): void {
   registerTwoStepRoutes(router, '/security/two-step', context);
 
+  const { deps } = context;
+
   router.get('/me', async (req, res) => {
     const auth = requireAuth(req);
-    res.json(await getAccount(context.deps, auth.userId, auth.role));
+    res.json(await getAccount(deps, auth.userId, auth.role));
+  });
+
+  router.patch('/me', async (req, res) => {
+    const auth = requireAuth(req);
+    const update = updateStaffProfileSchema.parse(req.body ?? {});
+    res.json(await updateAccount(deps, auth.userId, auth.role, update));
+  });
+
+  router.post('/me/password', async (req, res) => {
+    const auth = requireAuth(req);
+    const input = changePasswordSchema.parse(req.body ?? {});
+    const session = await withRetryAfter(res, () =>
+      changePassword(deps, auth, input, req.clientIp),
+    );
+    setSessionCookie(res, session, context.secureCookies, deps.clock.now().getTime(), 'admin');
+    res.json({ status: 'password_changed' });
+  });
+
+  router.post('/me/email', async (req, res) => {
+    const auth = requireAuth(req);
+    const { email, password } = changeOwnEmailSchema.parse(req.body ?? {});
+    await withRetryAfter(res, () => checkPassword(deps, auth, password));
+    await startEmailChange(deps, auth.userId, auth.role, email);
+    res.status(202).json({ status: 'confirmation_sent' });
   });
 }

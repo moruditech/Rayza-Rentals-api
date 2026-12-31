@@ -1,5 +1,5 @@
 import { AppError } from '../../../shared/index.js';
-import { PERSISTENT_SESSION_MS, SESSION_MS } from '../domain/constants.js';
+import { ADMIN_SESSION_MS, PERSISTENT_SESSION_MS, SESSION_MS } from '../domain/constants.js';
 import {
   checkPasswordAgainstBlocklist,
   passwordProblemMessage,
@@ -13,7 +13,7 @@ import {
 } from './throttle-service.js';
 
 /**
- * A signed-in landlord changes their password. Wrong guesses are slowed like sign-in, every other session
+ * A signed-in person changes their password. Wrong guesses are slowed like sign-in, every other session
  * ends, and this one is replaced.
  */
 export async function changePassword(
@@ -51,15 +51,16 @@ export async function changePassword(
   await deps.resetTokens.deleteAllForUser(user.id);
   await clearAccountThrottle(deps, accountKey);
   await deps.audit.record({
-    actor: { id: user.id, role: 'landlord' },
+    actor: { id: user.id, role: auth.role },
     action: 'account.password_changed',
     entity: { type: 'user', id: user.id },
   });
+  const admin = auth.role === 'admin';
   return startSession(deps, {
     userId: user.id,
-    role: 'landlord',
+    role: auth.role,
     persistent,
-    mfaVerified: false,
-    lifetimeMs: persistent ? PERSISTENT_SESSION_MS : SESSION_MS,
+    mfaVerified: admin && (current?.mfaVerified ?? auth.mfaVerified),
+    lifetimeMs: admin ? ADMIN_SESSION_MS : persistent ? PERSISTENT_SESSION_MS : SESSION_MS,
   });
 }

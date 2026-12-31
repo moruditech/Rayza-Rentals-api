@@ -80,7 +80,18 @@ export const changePasswordSchema = z.object({
 });
 
 /** A landlord deleting their own data (NFR-L4). The word guards against a slip. */
-export const deleteOwnAccountSchema = z.object({ confirm: z.literal('DELETE') });
+export const deleteOwnAccountSchema = z.object({
+  confirm: z.literal('DELETE'),
+  password: z.string().min(1, 'Enter your password.').max(1024, 'Enter your password.'),
+});
+
+export const changeOwnEmailSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1, 'Enter your password.').max(1024, 'Enter your password.'),
+});
+
+/** Administrators change only their name here. */
+export const updateStaffProfileSchema = z.object({ fullName: personNameSchema });
 
 /** What the API returns about the signed-in person. */
 export interface AccountDto {
@@ -104,11 +115,13 @@ export const staffInviteSchema = z.object({
 });
 
 export const staffUpdateSchema = z
-  .object({ role: z.enum(STAFF_ROLES).optional(), disabled: z.boolean().optional() })
-  .refine(
-    (value) => value.role !== undefined || value.disabled !== undefined,
-    'Nothing to change.',
-  );
+  .object({
+    role: z.enum(STAFF_ROLES).optional(),
+    disabled: z.boolean().optional(),
+    fullName: personNameSchema.optional(),
+    email: emailSchema.optional(),
+  })
+  .refine((value) => Object.values(value).some((v) => v !== undefined), 'Nothing to change.');
 
 /** A landlord account made by staff. The landlord confirms it from the emailed link. */
 export const landlordCreateSchema = z.object({

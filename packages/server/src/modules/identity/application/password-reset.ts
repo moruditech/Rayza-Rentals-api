@@ -1,3 +1,4 @@
+import type { UserRole } from '../../../shared/index.js';
 import { enforceLimit } from '../../../platform/rate-limit/index.js';
 import { AppError } from '../../../shared/index.js';
 import { generateToken, hashToken } from '../../../platform/crypto/index.js';
@@ -23,26 +24,39 @@ export async function requestPasswordReset(
 
   return {
     background: (async () => {
-      if (deps.appUrl === null) return;
       const user = await findUserByIdentifier(deps, identifier);
       if (user === null || user.status !== 'active') return;
+      if ((user.role === 'admin' ? deps.adminAppUrl : deps.appUrl) === null) return;
       // Per-account limit, applied silently so it cannot be used to find accounts.
       if (!(await deps.limiters.forgotAccount.consume(user.id)).allowed) return;
-
-      const now = deps.clock.now();
-      const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TOKEN_MS);
-      const { token, hash } = generateToken();
-      // A new token invalidates the earlier ones.
-      await deps.resetTokens.issue(user.id, hash, now, expiresAt);
-      const profile = await deps.users.loadProfile(user.id);
-      await deps.notifications.enqueue({
-        template: 'password_reset',
-        to: { userId: user.id, email: profile.email, name: profile.fullName },
-        data: { token },
-        linkExpiresAt: expiresAt,
-      });
+      await sendResetLink(deps, user);
     })(),
   };
+}
+
+/** A new link, sent to the account's address. It ends the earlier ones. */
+export async function sendResetLink(
+  deps: IdentityDeps,
+  user: { id: string; role: UserRole },
+): Promise<void> {
+  const url = user.role === 'admin' ? deps.adminAppUrl : deps.appUrl;
+  if (url === null) throw new AppError('FEATURE_UNAVAILABLE');
+  const now = deps.clock.now();
+  const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TOKEN_MS);
+  const { token, hash } = generateToken();
+  await deps.resetTokens.issue(user.id, hash, now, expiresAt);
+  const profile = await deps.users.loadProfile(user.id);
+  const to = { userId: user.id, email: profile.email, name: profile.fullName };
+  await deps.notifications.enqueue(
+    user.role === 'admin'
+      ? {
+          template: 'staff_password_reset',
+          to,
+          data: { url: `${url}/reset-password?token=${encodeURIComponent(token)}` },
+          linkExpiresAt: expiresAt,
+        }
+      : { template: 'password_reset', to, data: { token }, linkExpiresAt: expiresAt },
+  );
 }
 
 /**
@@ -80,7 +94,10 @@ export async function resetPassword(
   await deps.loginCodes.deleteAllForUser(consumedFor);
   await deps.throttles.clear(`u:${consumedFor}`);
   await deps.audit.record({
-    actor: { id: consumedFor, role: 'landlord' },
+    actor: {
+      id: consumedFor,
+      role: (await deps.users.findById(consumedFor))?.role ?? 'landlord',
+    },
     action: 'account.password_reset',
     entity: { type: 'user', id: consumedFor },
   });

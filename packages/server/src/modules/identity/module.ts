@@ -29,12 +29,14 @@ import {
   registerAdminRoutes,
   registerLandlordRoutes,
   registerPublicRoutes,
+  registerRecoveryRoutes,
 } from './api/routes.js';
 import { createCodeRepository, LOGIN_CODES_COLLECTION } from './infra/code-repository.js';
 import { createSessionRepository, SESSIONS_COLLECTION } from './infra/session-repository.js';
 import { createThrottleRepository, THROTTLES_COLLECTION } from './infra/throttle-repository.js';
 import {
   createTokenRepository,
+  EMAIL_CHANGE_COLLECTION,
   EMAIL_VERIFICATION_COLLECTION,
   INVITE_COLLECTION,
   PASSWORD_RESET_COLLECTION,
@@ -79,6 +81,7 @@ export function createIdentityModule(
   const sessions = createSessionRepository(getDb);
   const verificationTokens = createTokenRepository(getDb, EMAIL_VERIFICATION_COLLECTION);
   const resetTokens = createTokenRepository(getDb, PASSWORD_RESET_COLLECTION);
+  const emailChangeTokens = createTokenRepository(getDb, EMAIL_CHANGE_COLLECTION);
   const throttles = createThrottleRepository(getDb);
   const loginCodes = createCodeRepository(getDb);
   const inviteTokens = createTokenRepository(getDb, INVITE_COLLECTION);
@@ -91,6 +94,7 @@ export function createIdentityModule(
     sessions,
     verificationTokens,
     resetTokens,
+    emailChangeTokens,
     loginCodes,
     throttles,
     clock: platform.clock,
@@ -140,6 +144,7 @@ export function createIdentityModule(
       THROTTLES_COLLECTION,
       CONTACT_ADMIN_COLLECTION,
       INVITE_COLLECTION,
+      EMAIL_CHANGE_COLLECTION,
     ],
     registerIndexes: async (db) => {
       await users.ensureIndexes(db);
@@ -150,6 +155,7 @@ export function createIdentityModule(
       await throttles.ensureIndexes(db);
       await contactAdmin.ensureIndexes(db);
       await inviteTokens.ensureIndexes(db);
+      await emailChangeTokens.ensureIndexes(db);
     },
     registerJobs: (scheduler) => {
       scheduler.register({
@@ -184,6 +190,8 @@ export function createIdentityModule(
       registerInviteAdminRoutes(routers.admin, invites);
       registerAcceptRoute(routers.public, '/auth/accept-invite', 'landlord', invites);
       registerAcceptRoute(routers.adminAuth, '/accept-invite', 'admin', invites);
+      registerRecoveryRoutes(routers.public, '/auth', 'landlord', routeContext);
+      registerRecoveryRoutes(routers.adminAuth, '', 'admin', routeContext);
     },
     registerSubscriptions: (bus) => {
       bus.subscribe('LandlordDataDeleted', 'identity.onDeleted', async (event) => {
