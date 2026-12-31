@@ -19,7 +19,7 @@ afterAll(async () => {
   await h.stop();
 });
 
-const NEW_PASSWORD = 'Another#Str0ng-Phrase';
+const NEW_PASSWORD = 'Nw7!qRm2zPd';
 
 async function superAdmin(email: string) {
   const api = h.running.composition.apis?.identity;
@@ -134,7 +134,7 @@ describe('helping a landlord', () => {
       {},
       { cookie },
     );
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(403);
   });
 });
 
