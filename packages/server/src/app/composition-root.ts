@@ -118,28 +118,30 @@ export function compose(options: CompositionOptions): Composition {
   });
 
   // The database backup, 01:00 SAST. Off until both backup settings are given.
-  scheduler.register({
-    name: 'platform.backup',
-    schedule: { dailyAtSast: '01:00' },
-    run: async ({ now, logger: jobLogger }) => {
-      if (config.backup === null) return;
-      const result = await runBackup({
-        db: db.get(),
-        storage,
-        email,
-        passphrase: config.backup.passphrase,
-        recipient: config.backup.email,
-        now,
-      });
-      const summary = { bytes: result.bytes, stored: result.stored, emailed: result.emailed };
-      // A failed job shows in the logs and on the system status page.
-      if (!result.stored || !result.emailed) {
-        jobLogger.error('Backup incomplete', summary);
-        throw new Error('Backup incomplete');
-      }
-      jobLogger.info('Backup made', summary);
-    },
-  });
+  const { backup } = config;
+  if (backup !== null) {
+    scheduler.register({
+      name: 'platform.backup',
+      schedule: { dailyAtSast: '01:00' },
+      run: async ({ now, logger: jobLogger }) => {
+        const result = await runBackup({
+          db: db.get(),
+          storage,
+          email,
+          passphrase: backup.passphrase,
+          recipient: backup.email,
+          now,
+        });
+        const summary = { bytes: result.bytes, stored: result.stored, emailed: result.emailed };
+        // A failed job shows in the logs and on the system status page.
+        if (!result.stored || !result.emailed) {
+          jobLogger.error('Backup incomplete', summary);
+          throw new Error('Backup incomplete');
+        }
+        jobLogger.info('Backup made', summary);
+      },
+    });
+  }
 
   // Indexes are ensured after every (re)connection, in the background.
   db.onConnected(async (database: Db) => {

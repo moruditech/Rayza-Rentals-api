@@ -54,7 +54,7 @@ describe('backup', () => {
   it('changes nothing when the passphrase is wrong', async () => {
     const archive = await createArchive(db, passphrase);
     await expect(restoreArchive(db, archive, 'another long passphrase')).rejects.toThrow(
-      /passphrase/,
+      /BACKUP_PASSPHRASE/,
     );
     expect(await db.collection('users').countDocuments()).toBe(2);
   });
