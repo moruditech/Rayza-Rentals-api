@@ -9,6 +9,7 @@ export async function connect(required) {
     kek: 'CRYPTO_KEK_CURRENT and CRYPTO_KEK_V<n>',
     blindIndexKey: 'CRYPTO_BLIND_INDEX_KEY',
     nameIndexKey: 'CRYPTO_NAME_INDEX_KEY',
+    backup: 'BACKUP_PASSPHRASE',
   };
   const missing = required.filter((key) => config[key] === null).map((key) => names[key]);
   if (missing.length > 0) {
@@ -26,4 +27,22 @@ export async function connect(required) {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   return composed;
+}
+
+/** For the backup, cleanup and restore scripts. */
+export async function connectForBackup() {
+  const composed = await connect(['mongodbUri', 'blindIndexKey', 'backup']);
+  const { platform } = composed;
+  const deps = {
+    db: platform.db.get(),
+    storage: platform.storage,
+    passphrase: platform.config.backup.passphrase,
+    now: new Date(),
+  };
+  return { platform, deps };
+}
+
+export async function finish(platform) {
+  await platform.db.close();
+  process.exit(process.exitCode ?? 0);
 }

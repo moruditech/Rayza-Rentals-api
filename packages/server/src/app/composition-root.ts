@@ -1,5 +1,6 @@
 import { Router, type Express, type RequestHandler } from 'express';
 import type { Db } from 'mongodb';
+import { runBackup } from '../platform/backup/index.js';
 import { loadConfig, type Env } from '../platform/config/index.js';
 import { sastDay, systemClock, type Clock } from '../platform/clock/index.js';
 import { createCrypto } from '../platform/crypto/index.js';
@@ -115,6 +116,24 @@ export function compose(options: CompositionOptions): Composition {
       await crypto.dataKeys.getDailyIpKey(sastDay(clock.now()));
     },
   });
+
+  // The database backup, 01:00 SAST. Off until a passphrase is given.
+  const { backup } = config;
+  if (backup !== null) {
+    scheduler.register({
+      name: 'platform.backup',
+      schedule: { dailyAtSast: '01:00' },
+      run: async ({ now, logger: jobLogger }) => {
+        const result = await runBackup({
+          db: db.get(),
+          storage,
+          passphrase: backup.passphrase,
+          now,
+        });
+        jobLogger.info('Backup made', { bytes: result.bytes });
+      },
+    });
+  }
 
   // Indexes are ensured after every (re)connection, in the background.
   db.onConnected(async (database: Db) => {

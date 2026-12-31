@@ -255,6 +255,17 @@ export function loadConfig(env: Env): AppConfig {
         }
       : null;
 
+  // ---- Backups --------------------------------------------------------------------------
+  const backupNote = 'No daily database backup is made.';
+  remember(env['BACKUP_PASSPHRASE']);
+  const backupPassphrase = take(
+    'BACKUP_PASSPHRASE',
+    'feature',
+    parseSharedSecret(env['BACKUP_PASSPHRASE']),
+    backupNote,
+  );
+  const backup = backupPassphrase === null ? null : { passphrase: backupPassphrase };
+
   // ---- Encryption keys (Implementation Plan, Sections 8.9 and 8.10) ---------------------
   const kek = loadKek(env, take, remember);
 
@@ -360,6 +371,7 @@ export function loadConfig(env: Env): AppConfig {
     r2,
     cloudinary,
     mailjet,
+    backup,
     kek,
     blindIndexKey,
     nameIndexKey,
