@@ -39,6 +39,13 @@ async function adminCookie(email: string, password: string): Promise<string> {
   return cookie;
 }
 
+async function newAccount() {
+  const landlord = await registerVerified(h, newLandlord());
+  const { cookie } = await signIn(h, landlord);
+  const me = await h.get('/api/me', { cookie });
+  return { ...landlord, userId: (me.body as { id: string }).id };
+}
+
 const login = (identifier: string, password: string) =>
   h.post('/api/auth/login', { identifier, password, keepSignedIn: false });
 
@@ -94,7 +101,7 @@ describe('an administrator’s own account', () => {
 describe('helping a landlord', () => {
   it('sends a reset link without seeing the password', async () => {
     const admin = await superAdmin('helper@example.com');
-    const landlord = await registerVerified(h, newLandlord());
+    const landlord = await newAccount();
     const sent = await h.post(
       `/api/admin/landlords/${landlord.userId}/send-reset`,
       {},
@@ -108,7 +115,7 @@ describe('helping a landlord', () => {
 
   it('corrects a name and says why', async () => {
     const admin = await superAdmin('editor@example.com');
-    const landlord = await registerVerified(h, newLandlord());
+    const landlord = await newAccount();
     const edited = await h.patch(
       `/api/admin/landlords/${landlord.userId}`,
       { fullName: 'Corrected Name', reason: 'Spelling on the ID' },
@@ -120,7 +127,7 @@ describe('helping a landlord', () => {
   });
 
   it('is closed to landlords', async () => {
-    const landlord = await registerVerified(h, newLandlord());
+    const landlord = await newAccount();
     const { cookie } = await signIn(h, landlord);
     const response = await h.post(
       `/api/admin/landlords/${landlord.userId}/send-reset`,
