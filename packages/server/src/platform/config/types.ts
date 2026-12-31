@@ -50,6 +50,12 @@ export interface KekConfig {
   readonly keys: ReadonlyMap<number, Buffer>;
 }
 
+export interface BackupConfig {
+  readonly passphrase: string;
+  /** Receives the encrypted copy. */
+  readonly email: string;
+}
+
 export interface AppConfig {
   readonly nodeEnv: NodeEnv;
   readonly port: number;
@@ -69,6 +75,8 @@ export interface AppConfig {
   /** When set, images and documents are stored here and R2 is not used. */
   readonly cloudinary: CloudinaryConfig | null;
   readonly mailjet: MailjetConfig | null;
+  /** Null unless both backup settings are valid: no daily backup is made. */
+  readonly backup: BackupConfig | null;
   readonly kek: KekConfig | null;
   readonly blindIndexKey: Buffer | null;
   readonly nameIndexKey: Buffer | null;

@@ -8,6 +8,11 @@ export interface EmailMessage {
   readonly html?: string;
   /** Our own ID for this email (the outbox ID). Returned to us by Mailjet in its records. */
   readonly customId: string;
+  readonly attachments?: ReadonlyArray<{
+    readonly filename: string;
+    readonly contentType: string;
+    readonly content: Buffer;
+  }>;
 }
 
 export type EmailSendResult =
@@ -20,7 +25,7 @@ export type EmailSendResult =
       readonly reason: string;
     };
 
-/** Email provider port (Architecture 3.3, platform/email). The outbox sender is its only caller. */
+/** Email provider port (Architecture 3.3, platform/email). Used by the outbox and the backup. */
 export interface EmailProvider {
   readonly name: 'mailjet' | 'console' | 'not_configured';
   status(): IntegrationStatus;
@@ -29,6 +34,7 @@ export interface EmailProvider {
 
 export const MAILJET_SEND_URL = 'https://api.mailjet.com/v3.1/send';
 const REQUEST_TIMEOUT_MS = 10_000;
+const ATTACHMENT_TIMEOUT_MS = 60_000;
 
 type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -84,10 +90,21 @@ export function createMailjetProvider(
                 TextPart: message.text,
                 ...(message.html === undefined ? {} : { HTMLPart: message.html }),
                 CustomID: message.customId,
+                ...(message.attachments === undefined
+                  ? {}
+                  : {
+                      Attachments: message.attachments.map((file) => ({
+                        ContentType: file.contentType,
+                        Filename: file.filename,
+                        Base64Content: file.content.toString('base64'),
+                      })),
+                    }),
               },
             ],
           }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(
+            message.attachments === undefined ? REQUEST_TIMEOUT_MS : ATTACHMENT_TIMEOUT_MS,
+          ),
         });
       } catch (error) {
         logger.warn('Mailjet request failed', { customId: message.customId, error });

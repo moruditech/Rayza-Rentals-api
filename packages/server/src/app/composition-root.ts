@@ -1,5 +1,6 @@
 import { Router, type Express, type RequestHandler } from 'express';
 import type { Db } from 'mongodb';
+import { runBackup } from '../platform/backup/index.js';
 import { loadConfig, type Env } from '../platform/config/index.js';
 import { sastDay, systemClock, type Clock } from '../platform/clock/index.js';
 import { createCrypto } from '../platform/crypto/index.js';
@@ -113,6 +114,30 @@ export function compose(options: CompositionOptions): Composition {
     run: async () => {
       if (!crypto.keyProvider.available) return; // no KEK configured (D-23)
       await crypto.dataKeys.getDailyIpKey(sastDay(clock.now()));
+    },
+  });
+
+  // The database backup, 01:00 SAST. Off until both backup settings are given.
+  scheduler.register({
+    name: 'platform.backup',
+    schedule: { dailyAtSast: '01:00' },
+    run: async ({ now, logger: jobLogger }) => {
+      if (config.backup === null) return;
+      const result = await runBackup({
+        db: db.get(),
+        storage,
+        email,
+        passphrase: config.backup.passphrase,
+        recipient: config.backup.email,
+        now,
+      });
+      const summary = { bytes: result.bytes, stored: result.stored, emailed: result.emailed };
+      // A failed job shows in the logs and on the system status page.
+      if (!result.stored || !result.emailed) {
+        jobLogger.error('Backup incomplete', summary);
+        throw new Error('Backup incomplete');
+      }
+      jobLogger.info('Backup made', summary);
     },
   });
 
