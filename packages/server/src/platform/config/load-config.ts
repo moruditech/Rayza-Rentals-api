@@ -264,16 +264,7 @@ export function loadConfig(env: Env): AppConfig {
     parseSharedSecret(env['BACKUP_PASSPHRASE']),
     backupNote,
   );
-  const backupEmail = take(
-    'BACKUP_EMAIL',
-    'feature',
-    parseEmailAddress(env['BACKUP_EMAIL']),
-    backupNote,
-  );
-  const backup =
-    backupPassphrase !== null && backupEmail !== null
-      ? { passphrase: backupPassphrase, email: backupEmail }
-      : null;
+  const backup = backupPassphrase === null ? null : { passphrase: backupPassphrase };
 
   // ---- Encryption keys (Implementation Plan, Sections 8.9 and 8.10) ---------------------
   const kek = loadKek(env, take, remember);

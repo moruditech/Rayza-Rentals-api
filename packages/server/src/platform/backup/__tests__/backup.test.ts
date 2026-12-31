@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { memoryStorage } from '../../../test-support/memory-storage.js';
 import { startTestMongo, type TestMongo } from '../../../test-support/mongo.js';
 import { removeTestData } from '../../../app/maintenance.js';
-import type { EmailMessage, EmailProvider } from '../../email/index.js';
 import { backupKey, createArchive, readArchive, restoreArchive, runBackup } from '../index.js';
 
 const passphrase = 'a long passphrase for tests';
@@ -59,17 +58,8 @@ describe('backup', () => {
     expect(await db.collection('users').countDocuments()).toBe(2);
   });
 
-  it('stores and emails the encrypted file, and removes the old one', async () => {
+  it('stores the encrypted file and removes the expired one', async () => {
     const storage = memoryStorage();
-    const sent: EmailMessage[] = [];
-    const email: EmailProvider = {
-      name: 'mailjet',
-      status: () => 'ready',
-      send: (message) => {
-        sent.push(message);
-        return Promise.resolve({ ok: true });
-      },
-    };
     storage.privateObjects.set(backupKey('2026-11-29'), {
       body: Buffer.from('old'),
       contentType: 'application/octet-stream',
@@ -79,17 +69,15 @@ describe('backup', () => {
     const result = await runBackup({
       db,
       storage,
-      email,
       passphrase,
-      recipient: 'owner@example.com',
       now: new Date('2026-12-31T00:00:00Z'),
     });
 
-    expect(result).toMatchObject({ name: '2026-12-31', stored: true, emailed: true });
+    expect(result.name).toBe('2026-12-31');
     expect([...storage.privateObjects.keys()]).toEqual([backupKey('2026-12-31')]);
-    const attached = sent[0]?.attachments?.[0]?.content ?? Buffer.alloc(0);
-    expect((await readArchive(attached, passphrase))['users']).toHaveLength(2);
-    expect(attached.toString('latin1')).not.toContain('Witbank');
+    const file = storage.privateObjects.get(backupKey('2026-12-31'))?.body ?? Buffer.alloc(0);
+    expect((await readArchive(file, passphrase))['users']).toHaveLength(2);
+    expect(file.toString('latin1')).not.toContain('Witbank');
   });
 });
 

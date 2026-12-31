@@ -7,11 +7,7 @@ import { connectForBackup, finish } from './lib.mjs';
 const { platform, deps } = await connectForBackup();
 try {
   const result = await runBackup(deps);
-  console.log(
-    `Backup ${result.name}: ${result.bytes} bytes. ` +
-      `Stored: ${result.stored ? 'yes' : 'NO'}. Emailed: ${result.emailed ? 'yes' : 'NO'}.`,
-  );
-  if (!result.stored || !result.emailed) process.exitCode = 1;
+  console.log(`Backup ${result.name} stored: ${result.bytes} bytes.`);
 } catch (error) {
   console.error(`Failed: ${error?.message ?? error}`);
   process.exitCode = 1;

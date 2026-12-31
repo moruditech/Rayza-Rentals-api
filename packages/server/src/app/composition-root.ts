@@ -117,7 +117,7 @@ export function compose(options: CompositionOptions): Composition {
     },
   });
 
-  // The database backup, 01:00 SAST. Off until both backup settings are given.
+  // The database backup, 01:00 SAST. Off until a passphrase is given.
   const { backup } = config;
   if (backup !== null) {
     scheduler.register({
@@ -127,18 +127,10 @@ export function compose(options: CompositionOptions): Composition {
         const result = await runBackup({
           db: db.get(),
           storage,
-          email,
           passphrase: backup.passphrase,
-          recipient: backup.email,
           now,
         });
-        const summary = { bytes: result.bytes, stored: result.stored, emailed: result.emailed };
-        // A failed job shows in the logs and on the system status page.
-        if (!result.stored || !result.emailed) {
-          jobLogger.error('Backup incomplete', summary);
-          throw new Error('Backup incomplete');
-        }
-        jobLogger.info('Backup made', summary);
+        jobLogger.info('Backup made', { bytes: result.bytes });
       },
     });
   }

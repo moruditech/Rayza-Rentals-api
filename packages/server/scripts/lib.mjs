@@ -9,7 +9,7 @@ export async function connect(required) {
     kek: 'CRYPTO_KEK_CURRENT and CRYPTO_KEK_V<n>',
     blindIndexKey: 'CRYPTO_BLIND_INDEX_KEY',
     nameIndexKey: 'CRYPTO_NAME_INDEX_KEY',
-    backup: 'BACKUP_PASSPHRASE and BACKUP_EMAIL',
+    backup: 'BACKUP_PASSPHRASE',
   };
   const missing = required.filter((key) => config[key] === null).map((key) => names[key]);
   if (missing.length > 0) {
@@ -36,9 +36,7 @@ export async function connectForBackup() {
   const deps = {
     db: platform.db.get(),
     storage: platform.storage,
-    email: platform.email,
     passphrase: platform.config.backup.passphrase,
-    recipient: platform.config.backup.email,
     now: new Date(),
   };
   return { platform, deps };
