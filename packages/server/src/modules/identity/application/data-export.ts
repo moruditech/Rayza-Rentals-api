@@ -1,4 +1,3 @@
-import type { BlindIndex } from '../../../platform/crypto/ciphers.js';
 import type { ContactAdminRepository } from '../infra/contact-admin-repository.js';
 import type { IdentityDeps } from './deps.js';
 
@@ -17,7 +16,6 @@ export async function exportPersonData(
   deps: IdentityDeps,
   extra: {
     contactAdmin: ContactAdminRepository;
-    blindIndex: BlindIndex;
     records: PersonRecords;
   },
   adminId: string,
@@ -30,10 +28,7 @@ export async function exportPersonData(
     exportedAt: deps.clock.now().toISOString(),
     askedFor: { email: input.email, mobile },
     account: user === null ? null : { ...profile, role: user.role, status: user.status },
-    contactRequests:
-      mobile === null
-        ? []
-        : await extra.contactAdmin.findByMobileIndex(extra.blindIndex.mobile(mobile)),
+    contactRequests: mobile === null ? [] : await extra.contactAdmin.findByMobile(mobile),
     ...(await extra.records({
       userId: user?.role === 'landlord' ? user.id : null,
       email: input.email,

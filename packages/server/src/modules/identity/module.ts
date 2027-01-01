@@ -211,12 +211,7 @@ export function createIdentityModule(
       registerAdminRoutes(routers.admin, routeContext);
       registerAdminSearchRoutes(routers.admin, routeContext);
       registerAccountAdminRoutes(routers.admin, accountAdmin, (adminId, input) =>
-        exportPersonData(
-          deps,
-          { contactAdmin, blindIndex: crypto.blindIndex, records: modules.personRecords },
-          adminId,
-          input,
-        ),
+        exportPersonData(deps, { contactAdmin, records: modules.personRecords }, adminId, input),
       );
       registerInviteAdminRoutes(routers.admin, invites);
       registerAcceptRoute(routers.public, '/auth/accept-invite', 'landlord', invites);

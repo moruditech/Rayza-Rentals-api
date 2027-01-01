@@ -97,8 +97,10 @@ export function createContactAdminRepository(deps: {
     },
 
     /** Every request made with this number, open or closed, for a data export. */
-    findByMobileIndex: async (mobileIdx: Buffer) => {
-      const docs = await requests().find({ mobileIdx }).toArray();
+    findByMobile: async (mobile: string) => {
+      const docs = await requests()
+        .find({ mobileIdx: deps.blindIndex.mobile(mobile) })
+        .toArray();
       return Promise.all(
         docs.map(async (doc) => {
           const id = doc._id.toHexString();
