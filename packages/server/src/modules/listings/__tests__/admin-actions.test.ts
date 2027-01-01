@@ -34,7 +34,8 @@ describe('copying a room', () => {
     expect(response.status).toBe(201);
     const copy = body<ListingDto>(response);
     const source = await listingDoc(env.h, room.listingId);
-    expect(copy).toMatchObject({ status: 'draft', photos: [], rentCents: source?.['rentCents'] });
+    expect(copy).toMatchObject({ status: 'draft', photos: [] });
+    expect(copy.rentCents).toBe(source?.['rentCents']);
     expect(copy.id).not.toBe(room.listingId);
   });
 
