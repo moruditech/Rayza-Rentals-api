@@ -6,11 +6,7 @@ export async function emailListingDecision(
   event: {
     landlordUserId: string;
     outcome:
-      | 'approved'
-      | 'rejected'
-      | 'changes_requested'
-      | 'changes_refused'
-      | 'suspension_lifted';
+      'approved' | 'rejected' | 'changes_requested' | 'changes_refused' | 'suspension_lifted';
     areaName: string;
     reason: string;
   },

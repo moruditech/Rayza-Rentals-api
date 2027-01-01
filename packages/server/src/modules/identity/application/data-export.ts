@@ -29,10 +29,7 @@ export async function exportPersonData(
   const data = {
     exportedAt: deps.clock.now().toISOString(),
     askedFor: { email: input.email, mobile },
-    account:
-      user === null
-        ? null
-        : { ...profile, role: user.role, status: user.status },
+    account: user === null ? null : { ...profile, role: user.role, status: user.status },
     contactRequests:
       mobile === null
         ? []
