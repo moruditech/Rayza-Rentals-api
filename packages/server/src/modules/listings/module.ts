@@ -51,6 +51,8 @@ export interface ListingsApi {
     slug: string,
     channel: ContactChannel,
   ): Promise<{ listingId: string; url: string } | null>;
+  /** Run before a rented room is listed again. It throws to stop it. */
+  beforeRelist(check: (landlordUserId: string, id: string) => Promise<void>): void;
   idsOwnedBy(landlordUserId: string): Promise<string[]>;
   readonly moderation: ModerationActions;
   readonly freshness: FreshnessActions;
@@ -94,7 +96,11 @@ export function createListingsModule(
     audit: modules.audit,
     clock: platform.clock,
   });
+  const relistChecks: Array<(landlordUserId: string, id: string) => Promise<void>> = [];
   const listings = createListingsService({
+    beforeRelist: async (userId, id) => {
+      for (const check of relistChecks) await check(userId, id);
+    },
     approved,
     listings: listingsRepo,
     properties: propertiesRepo,
@@ -185,6 +191,9 @@ export function createListingsModule(
     },
   };
   const api: ListingsApi = {
+    beforeRelist: (check) => {
+      relistChecks.push(check);
+    },
     resolvePublic: publicReads.resolve,
     resolveWaitable: publicReads.resolveWaitable,
     liveRoom: publicReads.liveRoom,

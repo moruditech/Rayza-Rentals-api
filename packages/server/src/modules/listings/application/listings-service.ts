@@ -75,6 +75,8 @@ export interface ListingsService {
 }
 
 export interface ListingsDeps {
+  /** Throws when the room may not be listed again yet. */
+  beforeRelist: (landlordUserId: string, id: string) => Promise<void>;
   approved: ApprovedVersions;
   listings: ListingRepository;
   properties: PropertyRepository;
@@ -458,6 +460,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
           message: `This listing cannot be ${ACTION_WORDS[action]} while it is ${STATUS_WORDS[record.status]}.`,
         });
       }
+      if (action === 'relist') await deps.beforeRelist(userId, id);
       const now = deps.clock.now();
       if (
         action === 'resume' &&

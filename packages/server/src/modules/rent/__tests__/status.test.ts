@@ -44,4 +44,49 @@ describe('rent status', () => {
     });
     expect(result).toMatchObject({ state: 'late', month: '2026-12', balanceCents: 250_000 });
   });
+
+  it('settles the oldest debt first with one large payment', () => {
+    const result = rentStatus({
+      ...base,
+      today: '2026-12-15',
+      payments: [paid('2026-12', 500_000)],
+    });
+    expect(result).toMatchObject({ state: 'late', month: '2026-12', balanceCents: 100_000 });
+  });
+
+  it('keeps what is paid over as credit for later months', () => {
+    const result = rentStatus({
+      ...base,
+      today: '2026-10-01',
+      payments: [paid('2026-10', 500_000)],
+    });
+    expect(result).toMatchObject({ state: 'paid', month: '2026-12', creditCents: 300_000 });
+    expect(result.statement.map((row) => row.paidCents)).toEqual([200_000, 200_000, 100_000]);
+  });
+
+  it('charges the opening balance first', () => {
+    const result = rentStatus({ ...base, openingCents: 100_000, today: '2026-10-01' });
+    expect(result).toMatchObject({ state: 'late', balanceCents: 100_000, owedCents: 300_000 });
+    expect(result.statement[0]).toMatchObject({ month: null, owingCents: 100_000 });
+  });
+
+  it('adds charges and reductions to their month', () => {
+    const charges = [
+      { month: '2026-10', amountCents: -50_000 },
+      { month: '2026-10', amountCents: 10_000 },
+    ];
+    const result = rentStatus({ ...base, charges, today: '2026-10-01' });
+    expect(result).toMatchObject({ state: 'due', balanceCents: 160_000 });
+  });
+
+  it('counts a month a payment names when the tenant had moved in', () => {
+    const result = rentStatus({
+      ...base,
+      trackedFrom: '2026-10-05',
+      moveInMonth: '2026-10',
+      today: '2026-10-05',
+      payments: [paid('2026-10')],
+    });
+    expect(result).toMatchObject({ state: 'paid', month: '2026-11' });
+  });
 });

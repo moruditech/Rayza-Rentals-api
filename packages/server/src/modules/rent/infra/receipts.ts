@@ -80,7 +80,9 @@ export function createReceiptRepository(deps: { getDb: () => Db; cipher: FieldCi
       // The database removes expired records a little late, so the date is checked here too.
       if (doc === null || (doc.purgeAt !== null && doc.purgeAt <= now)) return null;
       const details = await deps.cipher.decryptJson<ReceiptDetails>(doc.data, ctx(doc._id));
-      return { ...details, status: doc.status, changedOn: doc.changedOn };
+      // Receipts published before these were kept.
+      const { kind = 'rent', balanceCents = null } = details as Partial<ReceiptDetails>;
+      return { ...details, kind, balanceCents, status: doc.status, changedOn: doc.changedOn };
     },
 
     /** Starts the countdown for a room's receipts. Ones already counting down keep their date. */
@@ -91,6 +93,18 @@ export function createReceiptRepository(deps: { getDb: () => Db; cipher: FieldCi
         { landlordUserId, listingId, purgeAt: null },
         { $set: { purgeAt } },
       );
+    },
+
+    /** The same countdown for one tenant's receipts, when others stay in the room. */
+    expireCodes: async (landlordUserId: string, codes: string[], now: Date): Promise<void> => {
+      const purgeAt = new Date(now);
+      purgeAt.setUTCMonth(purgeAt.getUTCMonth() + RECEIPT_KEEP_MONTHS);
+      for (const code of codes) {
+        await receipts().updateOne(
+          { _id: hashToken(code), landlordUserId, purgeAt: null },
+          { $set: { purgeAt } },
+        );
+      }
     },
 
     removeForLandlord: async (landlordUserId: string): Promise<void> => {

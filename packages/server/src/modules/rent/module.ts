@@ -1,7 +1,13 @@
 import type { Request } from 'express';
 import type { AppModule } from '../../app/module.js';
 import type { Platform } from '../../app/platform.js';
-import { AppError, paymentCreateSchema, tenantCreateSchema } from '../../shared/index.js';
+import {
+  AppError,
+  chargeCreateSchema,
+  depositOutCreateSchema,
+  paymentCreateSchema,
+  tenantCreateSchema,
+} from '../../shared/index.js';
 import { rateLimit } from '../../platform/rate-limit/index.js';
 import type { AuditApi } from '../audit/index.js';
 import type { LandlordsApi } from '../landlords/index.js';
@@ -15,7 +21,7 @@ const userId = (req: Request): string => {
   return req.auth.userId;
 };
 const listingId = (req: Request): string => String(req.params['listingId'] ?? '');
-const paymentId = (req: Request): string => String(req.params['paymentId'] ?? '');
+const param = (req: Request, name: string): string => String(req.params[name] ?? '');
 
 export function createRentModule(
   platform: Platform,
@@ -36,6 +42,15 @@ export function createRentModule(
     listings: modules.listings,
     audit: modules.audit,
     clock: platform.clock,
+  });
+
+  // A room with a tenant on record is not listed again until they have moved out.
+  modules.listings.beforeRelist(async (landlordUserId, id) => {
+    if (await service.hasTenant(landlordUserId, id)) {
+      throw new AppError('CONFLICT', {
+        message: 'Mark the tenant as moved out before listing the room again.',
+      });
+    }
   });
 
   const module: AppModule = {
@@ -62,39 +77,60 @@ export function createRentModule(
       landlord.get('/rent', async (req, res) => {
         res.json({ items: await service.summaries(userId(req)) });
       });
+      landlord.get('/rent-overview', async (req, res) => {
+        res.json(await service.overview(userId(req)));
+      });
       landlord.get('/rent/:listingId', async (req, res) => {
-        res.json({ tenancy: await service.read(userId(req), listingId(req)) });
+        res.json({ tenancies: await service.read(userId(req), listingId(req)) });
       });
       landlord.post('/rent/:listingId', async (req, res) => {
         const tenant = tenantCreateSchema.parse(req.body ?? {});
         res
           .status(201)
-          .json({ tenancy: await service.addTenant(userId(req), listingId(req), tenant) });
+          .json({ tenancies: await service.addTenant(userId(req), listingId(req), tenant) });
       });
-      landlord.post('/rent/:listingId/payments', async (req, res) => {
-        const payment = paymentCreateSchema.parse(req.body ?? {});
-        res
-          .status(201)
-          .json({ tenancy: await service.addPayment(userId(req), listingId(req), payment) });
-      });
-      landlord.patch('/rent/:listingId', async (req, res) => {
+
+      const base = '/rent/:listingId/tenants/:tenantId';
+      const ids = (req: Request) => [userId(req), listingId(req), param(req, 'tenantId')] as const;
+
+      landlord.patch(base, async (req, res) => {
         const tenant = tenantCreateSchema.parse(req.body ?? {});
-        res.json({ tenancy: await service.editTenant(userId(req), listingId(req), tenant) });
+        res.json({ tenancies: await service.editTenant(...ids(req), tenant) });
       });
-      landlord.patch('/rent/:listingId/payments/:paymentId', async (req, res) => {
+      landlord.delete(base, async (req, res) => {
+        await service.movedOut(...ids(req));
+        res.status(204).end();
+      });
+      landlord.post(`${base}/payments`, async (req, res) => {
+        const payment = paymentCreateSchema.parse(req.body ?? {});
+        res.status(201).json({ tenancies: await service.addPayment(...ids(req), payment) });
+      });
+      landlord.patch(`${base}/payments/:paymentId`, async (req, res) => {
         const payment = paymentCreateSchema.parse(req.body ?? {});
         res.json({
-          tenancy: await service.editPayment(userId(req), listingId(req), paymentId(req), payment),
+          tenancies: await service.editPayment(...ids(req), param(req, 'paymentId'), payment),
         });
       });
-      landlord.delete('/rent/:listingId/payments/:paymentId', async (req, res) => {
+      landlord.delete(`${base}/payments/:paymentId`, async (req, res) => {
         res.json({
-          tenancy: await service.deletePayment(userId(req), listingId(req), paymentId(req)),
+          tenancies: await service.deletePayment(...ids(req), param(req, 'paymentId')),
         });
       });
-      landlord.delete('/rent/:listingId', async (req, res) => {
-        await service.movedOut(userId(req), listingId(req));
-        res.status(204).end();
+      landlord.post(`${base}/charges`, async (req, res) => {
+        const charge = chargeCreateSchema.parse(req.body ?? {});
+        res.status(201).json({ tenancies: await service.addCharge(...ids(req), charge) });
+      });
+      landlord.delete(`${base}/charges/:chargeId`, async (req, res) => {
+        res.json({ tenancies: await service.deleteCharge(...ids(req), param(req, 'chargeId')) });
+      });
+      landlord.post(`${base}/deposit`, async (req, res) => {
+        const entry = depositOutCreateSchema.parse(req.body ?? {});
+        res.status(201).json({ tenancies: await service.addDepositOut(...ids(req), entry) });
+      });
+      landlord.delete(`${base}/deposit/:entryId`, async (req, res) => {
+        res.json({
+          tenancies: await service.deleteDepositOut(...ids(req), param(req, 'entryId')),
+        });
       });
     },
     registerSubscriptions: (bus) => {

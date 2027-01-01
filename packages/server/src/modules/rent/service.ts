@@ -1,10 +1,13 @@
 import {
   AppError,
+  type ChargeCreate,
+  type DepositOutCreate,
   type PaymentCreate,
   type PaymentDto,
-  type RentSummaryDto,
+  type RentOverviewDto,
   type TenancyDto,
   type TenantCreate,
+  type TenantSummaryDto,
 } from '../../shared/index.js';
 import type { Clock } from '../../platform/clock/index.js';
 import type { AuditApi } from '../audit/index.js';
@@ -13,7 +16,9 @@ import { newReceiptCode, type ReceiptRepository } from './infra/receipts.js';
 import type { StoredPayment, Tenancy, TenancyData, TenancyRepository } from './infra/repository.js';
 import { rentStatus } from './status.js';
 
-const MAX_PAYMENTS = 600;
+/** Receipt numbers, charges and deposit entries, each. */
+const MAX_ENTRIES = 600;
+const MAX_TENANTS = 12;
 
 /** "Thandi Mokoena" becomes "T. M.". */
 export const initials = (name: string): string =>
@@ -22,6 +27,19 @@ export const initials = (name: string): string =>
     .filter(Boolean)
     .map((word) => `${[...word][0]!.toUpperCase()}.`)
     .join(' ');
+
+const kindOf = (payment: StoredPayment) => payment.kind ?? 'rent';
+
+const sum = (items: ReadonlyArray<{ amountCents: number }>) =>
+  items.reduce((total, item) => total + item.amountCents, 0);
+
+const depositPaid = (data: TenancyData) =>
+  sum(data.payments.filter((payment) => kindOf(payment) === 'deposit'));
+
+const depositHeld = (data: TenancyData) => depositPaid(data) - sum(data.depositOut ?? []);
+
+const conflict = (message: string) => new AppError('CONFLICT', { message });
+const CHANGED = 'This changed. Reload and try again.';
 
 /** The rent tracker. Only the landlord who owns the room can read or change it. */
 export function createRentService(deps: {
@@ -42,23 +60,44 @@ export function createRentService(deps: {
       entity: { type: 'listing', id: listingId },
     });
 
-  const summary = ({ listingId, data }: Tenancy): RentSummaryDto => ({
-    listingId,
-    ...rentStatus({
+  const position = (data: TenancyData) =>
+    rentStatus({
       ...data,
+      payments: data.payments.filter((payment) => kindOf(payment) === 'rent'),
       // Months before moving in, or before tracking started, are not counted.
       trackedFrom: data.moveInDate > data.addedOn ? data.moveInDate : data.addedOn,
+      moveInMonth: data.moveInDate.slice(0, 7),
       today: today(),
-    }),
-  });
+    });
+
+  const summary = ({ id, listingId, data }: Tenancy): TenantSummaryDto => {
+    const { state, month, dueDate, balanceCents } = position(data);
+    return { listingId, tenantId: id, name: data.name, state, month, dueDate, balanceCents };
+  };
 
   const dto = (tenancy: Tenancy): TenancyDto => {
-    const { addedOn: _a, earlierRents: _e, issued: _i, payments, ...tenant } = tenancy.data;
+    const { data } = tenancy;
     return {
-      ...tenant,
       ...summary(tenancy),
+      ...position(data),
+      mobile: data.mobile,
+      rentCents: data.rentCents,
+      dueDay: data.dueDay,
+      moveInDate: data.moveInDate,
+      openingCents: data.openingCents ?? 0,
+      depositCents: data.depositCents ?? 0,
+      depositPaidCents: depositPaid(data),
+      depositHeldCents: depositHeld(data),
+      charges: data.charges ?? [],
+      depositOut: data.depositOut ?? [],
       // Every payment has been issued before it is returned.
-      payments: [...(payments as PaymentDto[])].reverse(),
+      payments: (data.payments as PaymentDto[])
+        .map((payment) => ({
+          ...payment,
+          kind: payment.kind ?? 'rent',
+          balanceCents: payment.balanceCents ?? null,
+        }))
+        .reverse(),
     };
   };
 
@@ -98,6 +137,8 @@ export function createRentService(deps: {
           landlord: payment.landlord,
           room: payment.room,
           tenantInitials: initials(data.name),
+          kind: payment.kind ?? 'rent',
+          balanceCents: payment.balanceCents ?? null,
         },
       });
     }
@@ -118,20 +159,23 @@ export function createRentService(deps: {
     // Published first: a code is never shown that cannot be checked.
     await publish(userId, tenancy.listingId, data, data.payments);
     if (!(await deps.tenancies.save(userId, tenancy, data, deps.clock.now())))
-      throw new AppError('CONFLICT', { message: 'This changed. Reload and try again.' });
+      throw conflict(CHANGED);
     return { ...tenancy, version: tenancy.version + 1, data };
   }
 
-  async function read(userId: string, listingId: string): Promise<TenancyDto | null> {
+  async function read(userId: string, listingId: string): Promise<TenancyDto[]> {
     await room(userId, listingId);
-    const tenancy = await deps.tenancies.find(userId, listingId);
-    return tenancy === null ? null : dto(await issueMissing(userId, tenancy));
+    const found = await deps.tenancies.findForRoom(userId, listingId);
+    const out: TenancyDto[] = [];
+    for (const tenancy of found) out.push(dto(await issueMissing(userId, tenancy)));
+    return out;
   }
 
-  async function current(userId: string, listingId: string): Promise<Tenancy> {
+  async function current(userId: string, listingId: string, tenantId: string): Promise<Tenancy> {
     await room(userId, listingId);
-    const tenancy = await deps.tenancies.find(userId, listingId);
-    if (tenancy === null) throw new AppError('NOT_FOUND');
+    const found = await deps.tenancies.findForRoom(userId, listingId);
+    const tenancy = found.find((item) => item.id === tenantId);
+    if (tenancy === undefined) throw new AppError('NOT_FOUND');
     return issueMissing(userId, tenancy);
   }
 
@@ -141,7 +185,7 @@ export function createRentService(deps: {
     // New receipts are written first, so a code is never shown that cannot be checked.
     await publish(userId, tenancy.listingId, data, data.payments.filter(isNew));
     if (!(await deps.tenancies.save(userId, tenancy, data, deps.clock.now())))
-      throw new AppError('CONFLICT', { message: 'This changed. Reload and try again.' });
+      throw conflict(CHANGED);
     // Changed receipts are written only once the change is saved.
     await publish(
       userId,
@@ -156,51 +200,108 @@ export function createRentService(deps: {
     return read(userId, tenancy.listingId);
   }
 
-  const notInFuture = (paidOn: string) => {
-    if (paidOn > today())
+  const notInFuture = (field: 'paidOn' | 'date', value: string) => {
+    if (value > today())
       throw new AppError('VALIDATION_FAILED', {
-        fields: { paidOn: ['The payment date cannot be in the future.'] },
+        fields: { [field]: ['The date cannot be in the future.'] },
       });
   };
 
-  const requirePayment = (tenancy: Tenancy, paymentId: string) => {
-    if (!tenancy.data.payments.some((payment) => payment.id === paymentId))
-      throw new AppError('NOT_FOUND');
+  const requireEntry = (items: ReadonlyArray<{ id: string }>, id: string) => {
+    if (!items.some((item) => item.id === id)) throw new AppError('NOT_FOUND');
   };
 
-  const forget = async (userId: string, listingId: string): Promise<boolean> => {
-    const found = await deps.tenancies.find(userId, listingId);
-    if (found === null) return false;
-    await deps.receipts.expire(userId, listingId, deps.clock.now());
-    return deps.tenancies.remove(userId, listingId);
+  /** Deposit paid back or used can never be more than was paid in. */
+  const requireDeposit = (data: TenancyData) => {
+    if (depositHeld(data) < 0) {
+      throw new AppError('VALIDATION_FAILED', {
+        fields: { amountCents: ['This is more than the deposit held.'] },
+      });
+    }
   };
+
+  /** The balance printed on a receipt: what is still owed once this payment counts. */
+  const balanceAfter = (data: TenancyData, kind: 'rent' | 'deposit'): number =>
+    kind === 'rent'
+      ? position(data).owedCents
+      : Math.max(0, (data.depositCents ?? 0) - depositPaid(data));
+
+  /** Receipts of one tenant stay checkable for a while after the record is deleted. */
+  async function remove(userId: string, tenancy: Tenancy): Promise<boolean> {
+    const codes = tenancy.data.payments.flatMap((payment) => payment.code ?? []);
+    await deps.receipts.expireCodes(userId, codes, deps.clock.now());
+    return deps.tenancies.remove(userId, tenancy.id);
+  }
 
   return {
     read,
 
     check: (code: string) => deps.receipts.find(code, deps.clock.now()),
 
-    summaries: async (userId: string): Promise<RentSummaryDto[]> =>
+    summaries: async (userId: string): Promise<TenantSummaryDto[]> =>
       (await deps.tenancies.list(userId)).map(summary),
+
+    hasTenant: async (userId: string, listingId: string): Promise<boolean> =>
+      (await deps.tenancies.findForRoom(userId, listingId)).length > 0,
+
+    overview: async (userId: string): Promise<RentOverviewDto> => {
+      const month = today().slice(0, 7);
+      const items: RentOverviewDto['items'] = [];
+      for (const tenancy of await deps.tenancies.list(userId)) {
+        const { data, listingId, id } = tenancy;
+        const { state, owedCents, statement } = position(data);
+        const row = statement.find((line) => line.month === month);
+        items.push({
+          listingId,
+          tenantId: id,
+          name: data.name,
+          room: await deps.listings.roomName(userId, listingId),
+          state,
+          expectedCents: row ? Math.max(0, row.rentCents + row.chargesCents) : 0,
+          receivedCents: sum(
+            data.payments.filter((p) => kindOf(p) === 'rent' && p.paidOn.startsWith(month)),
+          ),
+          owedCents,
+        });
+      }
+      const total = (key: 'expectedCents' | 'receivedCents' | 'owedCents') =>
+        items.reduce((value, item) => value + item[key], 0);
+      return {
+        month,
+        expectedCents: total('expectedCents'),
+        receivedCents: total('receivedCents'),
+        owedCents: total('owedCents'),
+        items,
+      };
+    },
 
     addTenant: async (userId: string, listingId: string, tenant: TenantCreate) => {
       if ((await room(userId, listingId)).status !== 'rented')
-        throw new AppError('CONFLICT', { message: 'Mark the room as rented first.' });
+        throw conflict('Mark the room as rented first.');
+      if ((await deps.tenancies.findForRoom(userId, listingId)).length >= MAX_TENANTS)
+        throw conflict('This room cannot take more tenants.');
       const data: TenancyData = {
         ...tenant,
         addedOn: today(),
         earlierRents: [],
         issued: 0,
         payments: [],
+        charges: [],
+        depositOut: [],
+        entries: 0,
       };
-      if (!(await deps.tenancies.insert(userId, listingId, data, deps.clock.now())))
-        throw new AppError('CONFLICT', { message: 'This room already has a tenant.' });
+      await deps.tenancies.insert(userId, listingId, data, deps.clock.now());
       await audit(userId, 'rent.tenant_added', listingId);
       return read(userId, listingId);
     },
 
-    editTenant: async (userId: string, listingId: string, tenant: TenantCreate) => {
-      const tenancy = await current(userId, listingId);
+    editTenant: async (
+      userId: string,
+      listingId: string,
+      tenantId: string,
+      tenant: TenantCreate,
+    ) => {
+      const tenancy = await current(userId, listingId, tenantId);
       const { rentCents, earlierRents } = tenancy.data;
       const month = today().slice(0, 7);
       // A new rent counts from this month. Earlier months keep what was charged then.
@@ -218,75 +319,152 @@ export function createRentService(deps: {
       });
     },
 
-    addPayment: async (userId: string, listingId: string, payment: PaymentCreate) => {
-      const tenancy = await current(userId, listingId);
-      notInFuture(payment.paidOn);
+    addPayment: async (
+      userId: string,
+      listingId: string,
+      tenantId: string,
+      payment: PaymentCreate,
+    ) => {
+      const tenancy = await current(userId, listingId, tenantId);
+      notInFuture('paidOn', payment.paidOn);
       const { issued, payments } = tenancy.data;
-      if (issued >= MAX_PAYMENTS)
-        throw new AppError('CONFLICT', { message: 'No more payments can be added.' });
+      if (issued >= MAX_ENTRIES) throw conflict('No more payments can be added.');
       const number = issued + 1;
       const names = await printed(userId, listingId);
-      return save(userId, tenancy, 'rent.payment_recorded', {
-        ...tenancy.data,
-        issued: number,
-        payments: [
-          ...payments,
-          {
-            ...payment,
-            ...names,
-            code: newReceiptCode(),
-            changedOn: null,
-            id: String(number),
-            receiptNumber: `${tenancy.id.slice(-6).toUpperCase()}-${String(number).padStart(3, '0')}`,
-          },
-        ],
-      });
+      const added: StoredPayment = {
+        ...payment,
+        ...names,
+        code: newReceiptCode(),
+        changedOn: null,
+        id: String(number),
+        receiptNumber: `${tenancy.id.slice(-6).toUpperCase()}-${String(number).padStart(3, '0')}`,
+      };
+      const data = { ...tenancy.data, issued: number, payments: [...payments, added] };
+      added.balanceCents = balanceAfter(data, payment.kind);
+      return save(userId, tenancy, 'rent.payment_recorded', data);
     },
 
     /** The receipt number stays with the corrected payment. */
     editPayment: async (
       userId: string,
       listingId: string,
+      tenantId: string,
       paymentId: string,
       payment: PaymentCreate,
     ) => {
-      const tenancy = await current(userId, listingId);
-      notInFuture(payment.paidOn);
-      requirePayment(tenancy, paymentId);
-      return save(userId, tenancy, 'rent.payment_edited', {
-        ...tenancy.data,
-        payments: tenancy.data.payments.map((old: StoredPayment) =>
-          old.id === paymentId &&
-          (old.month !== payment.month ||
-            old.amountCents !== payment.amountCents ||
-            old.paidOn !== payment.paidOn ||
-            old.method !== payment.method)
-            ? { ...old, ...payment, changedOn: today() }
-            : old,
-        ),
+      const tenancy = await current(userId, listingId, tenantId);
+      notInFuture('paidOn', payment.paidOn);
+      requireEntry(tenancy.data.payments, paymentId);
+      let edited: StoredPayment | undefined;
+      const payments = tenancy.data.payments.map((old) => {
+        const same =
+          old.month === payment.month &&
+          old.amountCents === payment.amountCents &&
+          old.paidOn === payment.paidOn &&
+          old.method === payment.method &&
+          kindOf(old) === payment.kind;
+        if (old.id !== paymentId || same) return old;
+        edited = { ...old, ...payment, changedOn: today() };
+        return edited;
       });
+      const data = { ...tenancy.data, payments };
+      requireDeposit(data);
+      if (edited) edited.balanceCents = balanceAfter(data, payment.kind);
+      return save(userId, tenancy, 'rent.payment_edited', data);
     },
 
-    deletePayment: async (userId: string, listingId: string, paymentId: string) => {
-      const tenancy = await current(userId, listingId);
-      requirePayment(tenancy, paymentId);
+    deletePayment: async (
+      userId: string,
+      listingId: string,
+      tenantId: string,
+      paymentId: string,
+    ) => {
+      const tenancy = await current(userId, listingId, tenantId);
+      requireEntry(tenancy.data.payments, paymentId);
       const gone = tenancy.data.payments.find((old) => old.id === paymentId) as PaymentDto;
-      const result = await save(userId, tenancy, 'rent.payment_deleted', {
+      const data = {
         ...tenancy.data,
         payments: tenancy.data.payments.filter((old) => old.id !== paymentId),
-      });
+      };
+      requireDeposit(data);
+      const result = await save(userId, tenancy, 'rent.payment_deleted', data);
       await deps.receipts.cancel(gone.code, today());
       return result;
     },
 
+    addCharge: async (
+      userId: string,
+      listingId: string,
+      tenantId: string,
+      charge: ChargeCreate,
+    ) => {
+      const tenancy = await current(userId, listingId, tenantId);
+      const number = (tenancy.data.entries ?? 0) + 1;
+      if (number > MAX_ENTRIES) throw conflict('No more can be added.');
+      return save(userId, tenancy, 'rent.charge_added', {
+        ...tenancy.data,
+        entries: number,
+        charges: [...(tenancy.data.charges ?? []), { ...charge, id: String(number) }],
+      });
+    },
+
+    deleteCharge: async (userId: string, listingId: string, tenantId: string, chargeId: string) => {
+      const tenancy = await current(userId, listingId, tenantId);
+      const charges = tenancy.data.charges ?? [];
+      requireEntry(charges, chargeId);
+      return save(userId, tenancy, 'rent.charge_deleted', {
+        ...tenancy.data,
+        charges: charges.filter((charge) => charge.id !== chargeId),
+      });
+    },
+
+    addDepositOut: async (
+      userId: string,
+      listingId: string,
+      tenantId: string,
+      entry: DepositOutCreate,
+    ) => {
+      const tenancy = await current(userId, listingId, tenantId);
+      notInFuture('date', entry.date);
+      const number = (tenancy.data.entries ?? 0) + 1;
+      if (number > MAX_ENTRIES) throw conflict('No more can be added.');
+      const data = {
+        ...tenancy.data,
+        entries: number,
+        depositOut: [...(tenancy.data.depositOut ?? []), { ...entry, id: String(number) }],
+      };
+      requireDeposit(data);
+      return save(userId, tenancy, 'rent.deposit_out_added', data);
+    },
+
+    deleteDepositOut: async (
+      userId: string,
+      listingId: string,
+      tenantId: string,
+      entryId: string,
+    ) => {
+      const tenancy = await current(userId, listingId, tenantId);
+      const entries = tenancy.data.depositOut ?? [];
+      requireEntry(entries, entryId);
+      return save(userId, tenancy, 'rent.deposit_out_deleted', {
+        ...tenancy.data,
+        depositOut: entries.filter((entry) => entry.id !== entryId),
+      });
+    },
+
     /** Deletes the tenant's details and payments. The receipts can still be checked for a while. */
-    movedOut: async (userId: string, listingId: string): Promise<void> => {
-      if (!(await forget(userId, listingId))) throw new AppError('NOT_FOUND');
+    movedOut: async (userId: string, listingId: string, tenantId: string): Promise<void> => {
+      const tenancy = await current(userId, listingId, tenantId);
+      if (!(await remove(userId, tenancy))) throw new AppError('NOT_FOUND');
       await audit(userId, 'rent.moved_out', listingId);
     },
 
     forgetListing: async (event: { listingId: string; landlordUserId: string }): Promise<void> => {
-      await forget(event.landlordUserId, event.listingId);
+      const { landlordUserId, listingId } = event;
+      // Also catches receipts of payments that were deleted.
+      await deps.receipts.expire(landlordUserId, listingId, deps.clock.now());
+      for (const tenancy of await deps.tenancies.findForRoom(landlordUserId, listingId))
+        await deps.tenancies.remove(landlordUserId, tenancy.id);
     },
     forgetLandlord: async (event: { landlordUserId: string }): Promise<void> => {
       await deps.tenancies.removeForLandlord(event.landlordUserId);

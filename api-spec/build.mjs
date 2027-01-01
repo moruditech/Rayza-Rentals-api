@@ -206,7 +206,25 @@ const schemas = {
     photos: arr(plus('PhotoSize', { id: str })),
   }),
   WaitingCounts: obj({ items: arr(obj({ listingId: str, count: int })) }),
-  RentSummaries: obj({ items: arr(obj(rentSummary)) }),
+  RentSummaries: obj({ items: arr(obj({ ...rentSummary, tenantId: str, name: str })) }),
+  RentOverview: obj({
+    month: str,
+    expectedCents: int,
+    receivedCents: int,
+    owedCents: int,
+    items: arr(
+      obj({
+        listingId: str,
+        tenantId: str,
+        name: str,
+        room: str,
+        state: rentSummary.state,
+        expectedCents: int,
+        receivedCents: int,
+        owedCents: int,
+      }),
+    ),
+  }),
   ReceiptCheck: obj({
     receiptNumber: str,
     status: { type: 'string', enum: ['recorded', 'cancelled'] },
@@ -218,8 +236,10 @@ const schemas = {
     tenantInitials: str,
     room: str,
     changedOn: nul(day),
+    kind: one(S.PAYMENT_KINDS),
+    balanceCents: nul(int),
   }),
-  TenancyReply: obj({ tenancy: nul(ref('Tenancy')) }),
+  TenancyReply: obj({ tenancies: arr(ref('Tenancy')) }),
   Tenancy: obj({
     ...rentSummary,
     name: str,
@@ -227,6 +247,26 @@ const schemas = {
     rentCents: int,
     dueDay: int,
     moveInDate: day,
+    tenantId: str,
+    openingCents: int,
+    depositCents: int,
+    depositPaidCents: int,
+    depositHeldCents: int,
+    creditCents: int,
+    owedCents: int,
+    statement: arr(
+      obj({
+        month: nul(str),
+        rentCents: int,
+        chargesCents: int,
+        paidCents: int,
+        owingCents: int,
+      }),
+    ),
+    charges: arr(obj({ id: str, month: str, amountCents: int, label: str })),
+    depositOut: arr(
+      obj({ id: str, kind: one(S.DEPOSIT_OUT_KINDS), amountCents: int, date: day, note: str }),
+    ),
     payments: arr(
       obj({
         id: str,
@@ -239,6 +279,8 @@ const schemas = {
         amountCents: int,
         paidOn: day,
         method: one(S.PAYMENT_METHODS),
+        kind: one(S.PAYMENT_KINDS),
+        balanceCents: nul(int),
       }),
     ),
   }),
@@ -593,45 +635,54 @@ op('get', '/api/me/waiting-list', 'How many are waiting for each room', {
   response: ref('WaitingCounts'),
 });
 op('get', '/api/me/rent', 'Where each tenant stands', { auth: L, response: ref('RentSummaries') });
-op('get', '/api/me/rent/{listingId}', "One room's tenant and payments", {
+op('get', '/api/me/rent-overview', 'This month across every room', {
+  auth: L,
+  response: ref('RentOverview'),
+});
+op('get', '/api/me/rent/{listingId}', "One room's tenants, payments and statements", {
   auth: L,
   response: ref('TenancyReply'),
 });
-op('post', '/api/me/rent/{listingId}', 'Add the tenant of a rented room', {
+op('post', '/api/me/rent/{listingId}', 'Add a tenant to a rented room', {
   auth: L,
   body: S.tenantCreateSchema,
   status: 201,
   response: ref('TenancyReply'),
 });
-op('post', '/api/me/rent/{listingId}/payments', 'Record a payment', {
+const tenantPath = '/api/me/rent/{listingId}/tenants/{tenantId}';
+op('patch', tenantPath, "Correct a tenant's details. A new rent counts from this month", {
   auth: L,
-  body: S.paymentCreateSchema,
-  status: 201,
+  body: S.tenantCreateSchema,
   response: ref('TenancyReply'),
 });
-op(
-  'patch',
-  '/api/me/rent/{listingId}',
-  "Correct the tenant's details. A new rent counts from this month",
-  {
-    auth: L,
-    body: S.tenantCreateSchema,
-    response: ref('TenancyReply'),
-  },
-);
-op('patch', '/api/me/rent/{listingId}/payments/{paymentId}', 'Correct a payment', {
-  auth: L,
-  body: S.paymentCreateSchema,
-  response: ref('TenancyReply'),
-});
-op('delete', '/api/me/rent/{listingId}/payments/{paymentId}', 'Delete a payment', {
-  auth: L,
-  response: ref('TenancyReply'),
-});
-op('delete', '/api/me/rent/{listingId}', 'Moved out: delete the tenant and payments', {
+op('delete', tenantPath, "Moved out: delete the tenant's details and payments", {
   auth: L,
   status: 204,
 });
+for (const [path, body, what] of [
+  ['payments', S.paymentCreateSchema, 'Record a payment'],
+  ['charges', S.chargeCreateSchema, 'Add a charge or reduction'],
+  ['deposit', S.depositOutCreateSchema, 'Use or pay back deposit'],
+]) {
+  op('post', `${tenantPath}/${path}`, what, {
+    auth: L,
+    body,
+    status: 201,
+    response: ref('TenancyReply'),
+  });
+}
+op('patch', `${tenantPath}/payments/{paymentId}`, 'Correct a payment', {
+  auth: L,
+  body: S.paymentCreateSchema,
+  response: ref('TenancyReply'),
+});
+for (const [path, what] of [
+  ['payments/{paymentId}', 'Delete a payment'],
+  ['charges/{chargeId}', 'Delete a charge'],
+  ['deposit/{entryId}', 'Delete a deposit entry'],
+]) {
+  op('delete', `${tenantPath}/${path}`, what, { auth: L, response: ref('TenancyReply') });
+}
 op('get', '/api/me/stats', 'Views and contacts per listing', {
   auth: L,
   query: { days: { type: 'integer', minimum: 1, maximum: 90, default: 30 } },

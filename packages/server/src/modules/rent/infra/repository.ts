@@ -1,11 +1,20 @@
 import { ObjectId, type Collection, type Db } from 'mongodb';
 import type { FieldCipher } from '../../../platform/crypto/field-cipher.js';
-import type { PaymentDto, TenantCreate } from '../../../shared/index.js';
+import type { ChargeDto, DepositOutDto, PaymentDto, TenantCreate } from '../../../shared/index.js';
 
 export const TENANCIES_COLLECTION = 'tenancies';
 
-/** Everything about the tenant is sealed together with the landlord's key. */
-export interface TenancyData extends TenantCreate {
+/**
+ * Everything about the tenant is sealed together with the landlord's key.
+ * Fields added later are missing from older records.
+ */
+export interface TenancyData extends Omit<TenantCreate, 'openingCents' | 'depositCents'> {
+  openingCents?: number;
+  depositCents?: number;
+  charges?: ChargeDto[];
+  depositOut?: DepositOutDto[];
+  /** How many ids have been used for charges and deposit entries. */
+  entries?: number;
   addedOn: string;
   /** Rent before each change, oldest first: months before `before` were charged `rentCents`. */
   earlierRents: Array<{ before: string; rentCents: number }>;
@@ -15,8 +24,13 @@ export interface TenancyData extends TenantCreate {
 }
 
 /** Payments recorded before receipts could be checked have no code or printed names yet. */
-export type StoredPayment = Omit<PaymentDto, 'code' | 'landlord' | 'room' | 'changedOn'> &
-  Partial<Pick<PaymentDto, 'code' | 'landlord' | 'room'>> & { changedOn?: string | null };
+export type StoredPayment = Omit<
+  PaymentDto,
+  'code' | 'landlord' | 'room' | 'changedOn' | 'kind' | 'balanceCents'
+> &
+  Partial<Pick<PaymentDto, 'code' | 'landlord' | 'room' | 'kind' | 'balanceCents'>> & {
+    changedOn?: string | null;
+  };
 
 export interface Tenancy {
   id: string;
@@ -51,37 +65,33 @@ export function createTenancyRepository(deps: { getDb: () => Db; cipher: FieldCi
   });
 
   return {
-    find: async (landlordUserId: string, listingId: string): Promise<Tenancy | null> => {
-      const doc = await tenancies().findOne({ landlordUserId, listingId });
-      return doc === null ? null : open(doc);
-    },
+    /** Oldest tenant first. */
+    findForRoom: async (landlordUserId: string, listingId: string): Promise<Tenancy[]> =>
+      Promise.all(
+        (await tenancies().find({ landlordUserId, listingId }).sort({ _id: 1 }).toArray()).map(
+          open,
+        ),
+      ),
 
     list: async (landlordUserId: string): Promise<Tenancy[]> =>
       Promise.all((await tenancies().find({ landlordUserId }).toArray()).map(open)),
 
-    /** False if the room already has a tenant. */
     insert: async (
       landlordUserId: string,
       listingId: string,
       data: TenancyData,
       now: Date,
-    ): Promise<boolean> => {
+    ): Promise<void> => {
       const id = new ObjectId();
-      try {
-        await tenancies().insertOne({
-          _id: id,
-          listingId,
-          landlordUserId,
-          data: await deps.cipher.encryptJson(data, landlordUserId, ctx(id)),
-          version: 1,
-          createdAt: now,
-          updatedAt: now,
-        });
-        return true;
-      } catch (error) {
-        if ((error as { code?: unknown }).code === 11000) return false;
-        throw error;
-      }
+      await tenancies().insertOne({
+        _id: id,
+        listingId,
+        landlordUserId,
+        data: await deps.cipher.encryptJson(data, landlordUserId, ctx(id)),
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+      });
     },
 
     /** False if the record changed since it was read. */
@@ -105,8 +115,8 @@ export function createTenancyRepository(deps: { getDb: () => Db; cipher: FieldCi
       return result.modifiedCount === 1;
     },
 
-    remove: async (landlordUserId: string, listingId: string): Promise<boolean> =>
-      (await tenancies().deleteOne({ landlordUserId, listingId })).deletedCount === 1,
+    remove: async (landlordUserId: string, id: string): Promise<boolean> =>
+      (await tenancies().deleteOne({ _id: new ObjectId(id), landlordUserId })).deletedCount === 1,
 
     removeForLandlord: async (landlordUserId: string): Promise<void> => {
       await tenancies().deleteMany({ landlordUserId });
@@ -114,7 +124,9 @@ export function createTenancyRepository(deps: { getDb: () => Db; cipher: FieldCi
 
     ensureIndexes: async (db: Db): Promise<void> => {
       const collection = db.collection(TENANCIES_COLLECTION);
-      await collection.createIndex({ listingId: 1 }, { unique: true, name: 'one_tenant_per_room' });
+      // A room once had only one tenant. The index that enforced it is removed.
+      await collection.dropIndex('one_tenant_per_room').catch(() => undefined);
+      await collection.createIndex({ listingId: 1 }, { name: 'by_listing' });
       await collection.createIndex({ landlordUserId: 1 }, { name: 'by_landlord' });
     },
   };
