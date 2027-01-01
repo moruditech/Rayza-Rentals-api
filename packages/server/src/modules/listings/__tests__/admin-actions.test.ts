@@ -83,8 +83,28 @@ describe('lifting a suspension', () => {
 
 describe('telling people about work', () => {
   it('emails the landlord the result of a document check', async () => {
-    await publishRoom(env);
-    expect(await queued('verification_approved')).toBeGreaterThan(0);
+    const admin = await signedInAdmin(env.h);
+    const landlord = await signedInLandlord(env.h);
+    const sent = await env.h.uploadFiles(
+      '/api/me/verifications',
+      'documents',
+      [
+        {
+          bytes: Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF'),
+          filename: 'id.pdf',
+          contentType: 'application/pdf',
+        },
+      ],
+      { cookie: landlord.cookie },
+    );
+    const { id } = body<{ id: string }>(sent);
+    const decided = await env.h.post(
+      `/api/admin/verifications/${id}/decision`,
+      { decision: 'approve' },
+      { cookie: admin.cookie },
+    );
+    expect(decided.status).toBe(204);
+    expect(await queued('verification_approved')).toBe(1);
   });
 
   it('emails staff once when a room is reported as a scam', async () => {

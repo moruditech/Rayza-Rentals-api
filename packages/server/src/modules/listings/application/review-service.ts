@@ -284,6 +284,7 @@ export function createReviewService(deps: {
           unset: ['reviewNote', 'reviewOnRelist', 'freeFrom', 'changesSubmittedAt'],
         },
         now,
+        record.status,
       );
       if (saved === null) throw stale();
       if (record.approved !== null) {

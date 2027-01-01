@@ -279,6 +279,8 @@ export interface ListingRepository {
     seenUpdatedAt: Date,
     change: StatusChange,
     now: Date,
+    /** The status the room must still have. Waiting for review unless said otherwise. */
+    from?: ListingStatus,
   ): Promise<ListingRecord | null>;
   setVisited(id: string, now: Date): Promise<boolean>;
 
@@ -512,6 +514,7 @@ export function createListingRepository(deps: {
       if (more?.publishedAt !== undefined) set['publishedAt'] = more.publishedAt;
       if (more?.lastConfirmedAvailableAt !== undefined)
         set['lastConfirmedAvailableAt'] = more.lastConfirmedAvailableAt;
+      if (more?.reviewOnRelist !== undefined) set['reviewOnRelist'] = more.reviewOnRelist;
       for (const field of remove ?? []) unset[field] = '';
     }
     return {
@@ -679,11 +682,11 @@ export function createListingRepository(deps: {
       );
     },
 
-    applyReview: (id, seenUpdatedAt, change, now) =>
+    applyReview: (id, seenUpdatedAt, change, now, from = 'pending_review') =>
       updateOne(
         {
           _id: new ObjectId(id),
-          status: 'pending_review',
+          status: from,
           updatedAt: seenUpdatedAt,
           deletedAt: { $exists: false },
         },
