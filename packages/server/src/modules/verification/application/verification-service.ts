@@ -4,6 +4,8 @@ import {
   type AdminVerificationDto,
   type VerificationDto,
 } from '../../../shared/index.js';
+import type { EventBus } from '../../../platform/events/index.js';
+import type { Logger } from '../../../platform/logging/index.js';
 import type { Clock } from '../../../platform/clock/index.js';
 import type { RateLimiter } from '../../../platform/rate-limit/index.js';
 import type { AuditApi } from '../../audit/index.js';
@@ -31,6 +33,8 @@ export function createVerificationService(deps: {
   clock: Clock;
   uploadLimiter: RateLimiter;
   listings: ListingOwnership;
+  events: EventBus;
+  logger: Logger;
 }) {
   const { repository } = deps;
 
@@ -143,6 +147,17 @@ export function createVerificationService(deps: {
       await audit({ id: adminId, role: 'admin' }, `verification.${status}`, id, {
         kind: record.kind,
       });
+      // The decision is saved, so a failed email is logged, not returned.
+      try {
+        await deps.events.publish('VerificationDecided', {
+          landlordUserId: record.landlordUserId,
+          kind: record.kind,
+          approved: decision === 'approve',
+          reason: decision === 'approve' ? '' : (reason ?? ''),
+        });
+      } catch (error) {
+        deps.logger.error('A verification handler failed', { verificationId: id, error });
+      }
     },
 
     createLink: async (adminId: string, id: string, documentId: string) => {

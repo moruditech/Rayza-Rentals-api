@@ -616,6 +616,11 @@ for (const [path, label] of [
   ['relist', 'List a rented room again. Goes to review if numbers or property details changed'],
 ])
   op('post', `/api/me/listings/{id}/${path}`, label, { auth: L, response: ref('Listing') });
+op('post', '/api/me/listings/{id}/copy', 'A new draft with the same details and no photos', {
+  auth: L,
+  status: 201,
+  response: ref('Listing'),
+});
 op('post', '/api/me/listings/{id}/coming-soon', 'Set or remove Coming soon on a rented room', {
   auth: L,
   body: S.comingSoonSchema,
@@ -876,6 +881,15 @@ op('post', '/api/admin/listings/{id}/number-confirmed', 'Record that a number wa
   status: 204,
 });
 op('post', '/api/admin/listings/{id}/visit', 'Record a visit', { auth: A, status: 204 });
+op('post', '/api/admin/listings/{id}/lift-suspension', 'Send a suspended room back to review', {
+  auth: A,
+  status: 204,
+});
+op('post', '/api/admin/data-export', 'Everything held about one person (super administrator)', {
+  auth: A,
+  body: S.dataExportSchema,
+  response: { type: 'object', additionalProperties: true },
+});
 op('get', '/api/admin/landlords/search', 'Find a landlord', {
   auth: A,
   query: { q: str },

@@ -24,6 +24,7 @@ export type ListingAction =
   | 'flag'
   | 'clearFlag'
   | 'suspend'
+  | 'liftSuspension'
   | 'renew'
   | 'relist'
   | 'returnToReview'
@@ -43,6 +44,8 @@ const TRANSITIONS: Record<ListingAction, Partial<Record<ListingStatus, ListingSt
   // A coming soon room is public while rented, so it can be suspended too.
   suspend: { active: 'suspended', flagged: 'suspended', rented: 'suspended' },
   // From active this is "still available": the landlord confirms from the dashboard (FR-L7).
+  // A wrong suspension is undone by sending the room to review again.
+  liftSuspension: { suspended: 'pending_review' },
   renew: { active: 'active', paused: 'active', expired: 'active' },
   // The room is free again. The service sends it to review instead if it changed while rented.
   relist: { rented: 'active' },
@@ -61,7 +64,7 @@ export function nextStatus(from: ListingStatus, action: ListingAction): ListingS
   return TRANSITIONS[action][from] ?? null;
 }
 
-/** Statuses the landlord may still edit. A rented listing is edited after it is relisted, and a suspended one is under administrator control. */
+/** Statuses the landlord may still edit. A suspended listing is under administrator control. */
 export const EDITABLE_STATUSES: readonly ListingStatus[] = [
   'draft',
   'pending_review',
@@ -70,6 +73,8 @@ export const EDITABLE_STATUSES: readonly ListingStatus[] = [
   'paused',
   'expired',
   'rejected',
+  // Changes to review fields are checked when the room is relisted.
+  'rented',
 ];
 
 /** Statuses tenants can see (before the landlord-tier check of D-01). */

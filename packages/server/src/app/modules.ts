@@ -80,6 +80,21 @@ export function createModules(platform: Platform): ModuleSet {
     audit: audit.api,
     notifications: notifications.api,
     landlords: landlords.api,
+    staffWork: async () => ({
+      rooms: await listings.api.countPending(),
+      ...(await verification.api.countPending()),
+      reports: await moderation.api.countOpen(),
+    }),
+    personRecords: async ({ userId, email, mobile }) => ({
+      ...(userId === null
+        ? {}
+        : {
+            ...(await listings.api.exportFor(userId)),
+            verifications: await verification.api.exportFor(userId),
+          }),
+      rent: await rent.api.exportFor({ userId, mobile }),
+      waitingList: await waiting.api.exportFor(email),
+    }),
   });
 
   return {

@@ -12,6 +12,8 @@ const HOUR = 3_600_000;
 
 export interface ModerationApi {
   isBlockedNumber(number: string): Promise<boolean>;
+  /** Reports waiting for a reviewer. */
+  countOpen(): Promise<number>;
 }
 
 export function createModerationModule(
@@ -59,6 +61,7 @@ export function createModerationModule(
   };
   const api: ModerationApi = {
     isBlockedNumber: (number) => blocklist.has('mobile', number),
+    countOpen: service.countOpen,
   };
   return { module, api };
 }

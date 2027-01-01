@@ -1,1 +1,1 @@
-export { createRentModule } from './module.js';
+export { createRentModule, type RentApi } from './module.js';

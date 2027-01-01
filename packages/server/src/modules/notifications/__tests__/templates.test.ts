@@ -66,7 +66,7 @@ describe('email templates', () => {
 
   it('puts listing decisions in priority 2, with a link to the dashboard', () => {
     const decisions = TEMPLATE_NAMES.filter((name) => name.startsWith('listing_'));
-    expect(decisions).toHaveLength(7); // four review outcomes, three moderation outcomes
+    expect(decisions).toHaveLength(8); // four review outcomes, three moderation outcomes, a lifted suspension
     for (const name of decisions) {
       expect(templatePriority(name)).toBe(2);
       expect(templateNeedsLink(name)).toBe(true);

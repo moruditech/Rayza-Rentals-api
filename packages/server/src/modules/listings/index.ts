@@ -20,7 +20,12 @@ declare module '../../platform/events/event-map.js' {
     ListingReviewed: {
       listingId: string;
       landlordUserId: string;
-      outcome: 'approved' | 'rejected' | 'changes_requested' | 'changes_refused';
+      outcome:
+        | 'approved'
+        | 'rejected'
+        | 'changes_requested'
+        | 'changes_refused'
+        | 'suspension_lifted';
       areaName: string;
       reason: string;
     };

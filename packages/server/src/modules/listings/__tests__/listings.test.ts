@@ -408,7 +408,7 @@ describe('landlord status actions (FR-L2)', () => {
     expect((await listingDoc(env.h, listingId))?.['reviewOnRelist']).toBeUndefined();
   });
 
-  it('leaves rented and suspended listings alone', async () => {
+  it('allows no status action on rented and suspended listings, and no edit on suspended ones', async () => {
     const { cookie } = await signedInLandlord(env.h);
     const { listingId } = await readyListing(env, cookie);
     for (const status of ['rented', 'suspended']) {
@@ -416,6 +416,7 @@ describe('landlord status actions (FR-L2)', () => {
       for (const action of ['pause', 'resume', 'rented', 'renew', 'submit']) {
         expect((await act(cookie, listingId, action)).status, `${status}/${action}`).toBe(409);
       }
+      if (status === 'rented') continue;
       expect(
         (await patch(cookie, listingId, { description: 'Changed' })).status,
         `${status} edit`,

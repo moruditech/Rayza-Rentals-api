@@ -10,10 +10,14 @@ import { createWaitingService } from './service.js';
 const HOUR = 3_600_000;
 const unsubscribeSchema = z.object({ token: z.string().min(20).max(100) });
 
+export interface WaitingApi {
+  exportFor(email: string): Promise<unknown[]>;
+}
+
 export function createWaitingModule(
   platform: Platform,
   modules: { listings: ListingsApi; notifications: NotificationsApi },
-): { module: AppModule } {
+): { module: AppModule; api: WaitingApi } {
   const repository = createWaitingRepository({
     getDb: () => platform.db.get(),
     cipher: platform.crypto.fieldCipher,
@@ -54,5 +58,5 @@ export function createWaitingModule(
       bus.subscribe('LandlordDataDeleted', 'waiting.onLandlordDeleted', service.forgetLandlord);
     },
   };
-  return { module };
+  return { module, api: { exportFor: (email) => repository.findByEmail(email) } };
 }

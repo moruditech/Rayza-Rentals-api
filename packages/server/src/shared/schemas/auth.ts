@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { emailSchema, passwordSchema, personNameSchema, saMobileSchema } from './common.js';
 
 /** A link token as sent in an email: 256 random bits, base64url. Lengths are loose on purpose. */
+/** A super administrator asks for everything held about a person. */
+export const dataExportSchema = z.object({
+  email: emailSchema,
+  mobile: saMobileSchema.optional(),
+});
+
 export const linkTokenSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{20,128}$/, 'This link is not valid or has expired.');

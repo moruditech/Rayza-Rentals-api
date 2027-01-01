@@ -73,6 +73,10 @@ export function createTenancyRepository(deps: { getDb: () => Db; cipher: FieldCi
         ),
       ),
 
+    /** Every record, for finding one person in a data export. */
+    all: async (): Promise<Tenancy[]> =>
+      Promise.all((await tenancies().find({}).toArray()).map(open)),
+
     list: async (landlordUserId: string): Promise<Tenancy[]> =>
       Promise.all((await tenancies().find({ landlordUserId }).toArray()).map(open)),
 

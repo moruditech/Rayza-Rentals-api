@@ -25,7 +25,7 @@ const RULES: ReadonlyArray<[method: string, path: RegExp, roles: readonly StaffR
   ['POST', /^\/verifications\/[^/]+\/documents\/[^/]+\/link$/, REVIEWER],
   ['GET', /^\/verifications\/[^/]+\/documents\/[^/]+$/, REVIEWER],
   ['GET', /^\/listings\/queue$/, REVIEWER],
-  ['POST', /^\/listings\/[^/]+\/(decision|number-confirmed)$/, REVIEWER],
+  ['POST', /^\/listings\/[^/]+\/(decision|number-confirmed|lift-suspension)$/, REVIEWER],
   ['POST', /^\/listings\/[^/]+\/visit$/, BOTH],
   ['GET', /^\/reports$/, REVIEWER],
   ['POST', /^\/reports\/[^/]+\/action$/, REVIEWER],

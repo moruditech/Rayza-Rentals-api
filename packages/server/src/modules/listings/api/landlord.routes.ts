@@ -116,6 +116,10 @@ export function registerLandlordRoutes(
     res.status(204).end();
   });
 
+  router.post('/listings/:id/copy', async (req, res) => {
+    res.status(201).json(await listings.copy(userId(req), param(req, 'id')));
+  });
+
   // ---- Photos ----
   router.post('/listings/:id/photos', async (req, res) => {
     const id = param(req, 'id');

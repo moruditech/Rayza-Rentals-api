@@ -3,6 +3,7 @@ import {
   adminEditLandlordSchema,
   changeEmailSchema,
   contactOutcomeSchema,
+  dataExportSchema,
   deleteLandlordSchema,
   objectIdSchema,
   suspendSchema,
@@ -12,7 +13,20 @@ import { requireAuth } from './guards.js';
 
 const idOf = (req: Request): string => objectIdSchema.parse(req.params['id']);
 
-export function registerAccountAdminRoutes(router: Router, service: AccountAdminService): void {
+export function registerAccountAdminRoutes(
+  router: Router,
+  service: AccountAdminService,
+  exportData: (
+    adminId: string,
+    input: { email: string; mobile?: string | undefined },
+  ) => Promise<unknown>,
+): void {
+  // A route that is not in the staff policy, so only a super administrator may call it.
+  router.post('/data-export', async (req, res) => {
+    const input = dataExportSchema.parse(req.body ?? {});
+    res.json(await exportData(requireAuth(req).userId, input));
+  });
+
   router.get('/contact-requests', async (_req, res) => {
     res.json({ items: await service.contactRequests() });
   });

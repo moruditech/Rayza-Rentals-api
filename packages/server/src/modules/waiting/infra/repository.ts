@@ -82,6 +82,14 @@ export function createWaitingRepository(deps: {
       await entries().updateMany({ listingId }, { $unset: { notifiedAt: '' } });
     },
 
+    /** The rooms this address waits for, for a data export. */
+    findByEmail: async (email: string) =>
+      (
+        await entries()
+          .find({ emailIdx: new Binary(deps.blindIndex.email(email)) })
+          .toArray()
+      ).map((doc) => ({ listingId: doc.listingId, joinedAt: doc.createdAt.toISOString() })),
+
     removeByToken: async (tokenHash: string): Promise<void> => {
       await entries().deleteOne({ tokenHash });
     },

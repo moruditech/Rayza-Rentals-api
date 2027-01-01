@@ -92,7 +92,15 @@ export function createModerationService(deps: ModerationDeps) {
         },
         now,
       );
+      if (input.reason !== 'suspected_scam') return;
+      // One email for a room, however many people report it while it is open.
+      if ((await reports.countOpenScams(room.id)) !== 1) return;
+      const found = await rooms.find(room.id);
+      if (found === null) return;
+      await deps.events.publish('ScamReported', { listingId: room.id, areaName: found.areaName });
     },
+
+    countOpen: async (): Promise<number> => (await reports.listOpen()).length,
 
     flagUnavailable: async (slug: string, ip: string): Promise<void> => {
       const room = await publicRoom(slug, deps.flagLimiter, ip);

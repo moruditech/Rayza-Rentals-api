@@ -24,6 +24,7 @@ export interface TemplateDataMap {
   /** Changes to a published room were not approved. The approved version still shows. */
   listing_changes_refused: { areaName: string; reason: string };
   listing_restored: { areaName: string; reason: string };
+  listing_suspension_lifted: { areaName: string; reason: string };
   listing_suspended: { areaName: string; reason: string };
   listing_removed: { areaName: string; reason: string };
   availability_reminder: { token: string; areaName: string; days: string };
@@ -35,6 +36,11 @@ export interface TemplateDataMap {
   staff_password_reset: { url: string };
   account_details_changed: { reason: string };
   account_deleted: Record<string, never>;
+  verification_approved: { what: string };
+  verification_rejected: { what: string; reason: string };
+  /** To staff each morning when something is waiting. */
+  admin_daily_summary: { lines: string; url: string };
+  admin_scam_report: { areaName: string; url: string };
   account_suspended: { reason: string };
   account_reinstated: Record<string, never>;
   /** To people on a room's waiting list. Both addresses are on the tenant site. */
@@ -296,6 +302,11 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
     'Your room is showing again',
     (area) => `We checked your room in ${area}. It is showing to tenants again.`,
   ),
+  listing_suspension_lifted: listingEmail(
+    'Your suspension was lifted',
+    (area) =>
+      `We lifted the suspension on your room in ${area}. It shows to tenants again once we have reviewed it.`,
+  ),
   listing_suspended: listingEmail(
     'Your room has been suspended',
     (area) => `We suspended your room in ${area}. Tenants can no longer see it.`,
@@ -347,6 +358,42 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
     'Your account is active again',
     () => 'Your suspension has ended. Your live rooms show again.',
   ),
+  verification_approved: notice<'verification_approved'>(
+    'Your request was approved',
+    (data) => `Your ${data.what} was approved.`,
+  ),
+  verification_rejected: notice<'verification_rejected'>(
+    'Your request was not approved',
+    (data) => `Your ${data.what} was not approved. Reason: ${data.reason}`,
+  ),
+  admin_daily_summary: {
+    priority: 3,
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'Work waiting on Rayza Rentals',
+      ...layout({
+        name: recipientName,
+        intro: `Waiting for you: ${data.lines}.`,
+        buttonText: 'Open the admin console',
+        url: String(data.url),
+        outro: 'This is sent once a day, only when something is waiting.',
+      }),
+    }),
+  },
+  admin_scam_report: {
+    priority: 1,
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'A room was reported as a scam',
+      ...layout({
+        name: recipientName,
+        intro: `A visitor reported a room in ${data.areaName} as a suspected scam.`,
+        buttonText: 'Open the admin console',
+        url: String(data.url),
+        outro: 'Check it in the reports queue.',
+      }),
+    }),
+  },
   admin_room_flagged: {
     priority: 2,
     // The link is to the admin console, passed in the data, not to LANDLORD_APP_URL.
@@ -373,7 +420,9 @@ function notice<
     | 'account_suspended'
     | 'account_reinstated'
     | 'account_details_changed'
-    | 'account_deleted',
+    | 'account_deleted'
+    | 'verification_approved'
+    | 'verification_rejected',
 >(subject: string, intro: (data: TemplateDataMap[T]) => string): TemplateDefinition<T> {
   return {
     priority: 1,
@@ -397,6 +446,7 @@ function listingEmail<
     | 'listing_changes_requested'
     | 'listing_changes_refused'
     | 'listing_restored'
+    | 'listing_suspension_lifted'
     | 'listing_suspended'
     | 'listing_removed',
 >(subject: string, intro: (areaName: string) => string): TemplateDefinition<T> {

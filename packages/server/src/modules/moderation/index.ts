@@ -3,6 +3,7 @@ export { createModerationModule, type ModerationApi } from './module.js';
 declare module '../../platform/events/event-map.js' {
   interface EventMap {
     /** A report or flag changed a room. Identity emails the landlord, as it alone holds the address. */
+    ScamReported: { listingId: string; areaName: string };
     ListingModerated: {
       listingId: string;
       landlordUserId: string;

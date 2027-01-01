@@ -17,6 +17,10 @@ import { createDeleteDocumentsJob } from './jobs/delete-documents.job.js';
 export interface VerificationApi {
   /** A listing cannot be submitted without documents (SDD 6.2). */
   hasSubmittedDocuments(userId: string): Promise<boolean>;
+  /** Requests waiting for staff. */
+  countPending(): Promise<{ documents: number; visits: number }>;
+  /** A landlord's requests without the files, for a data export. */
+  exportFor(userId: string): Promise<unknown[]>;
 }
 
 export function createVerificationModule(
@@ -33,6 +37,8 @@ export function createVerificationModule(
     repository,
     landlords: modules.landlords,
     listings: modules.listings,
+    events: platform.events,
+    logger: platform.logger.child({ module: 'verification' }),
     audit: modules.audit,
     clock: platform.clock,
     uploadLimiter: platform.limiters.database('verification:landlord', {
@@ -62,5 +68,14 @@ export function createVerificationModule(
       );
     },
   };
-  return { module, api: { hasSubmittedDocuments: service.hasSubmittedDocuments } };
+  const api: VerificationApi = {
+    hasSubmittedDocuments: service.hasSubmittedDocuments,
+    countPending: async () => {
+      const waiting = await repository.list({ status: 'submitted' });
+      const documents = waiting.filter((item) => item.kind === 'documents').length;
+      return { documents, visits: waiting.length - documents };
+    },
+    exportFor: async (userId) => (await service.listOwn(userId)).items,
+  };
+  return { module, api };
 }

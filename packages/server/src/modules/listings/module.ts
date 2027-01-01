@@ -52,6 +52,10 @@ export interface ListingsApi {
     channel: ContactChannel,
   ): Promise<{ listingId: string; url: string } | null>;
   /** Run before a rented room is listed again. It throws to stop it. */
+  /** Rooms waiting for a reviewer. */
+  countPending(): Promise<number>;
+  /** A landlord's properties and rooms, for a data export. */
+  exportFor(userId: string): Promise<{ properties: unknown[]; rooms: unknown[] }>;
   beforeRelist(check: (landlordUserId: string, id: string) => Promise<void>): void;
   idsOwnedBy(landlordUserId: string): Promise<string[]>;
   readonly moderation: ModerationActions;
@@ -194,6 +198,11 @@ export function createListingsModule(
     beforeRelist: (check) => {
       relistChecks.push(check);
     },
+    countPending: review.countPending,
+    exportFor: async (userId) => ({
+      properties: await properties.list(userId),
+      rooms: await listings.list(userId),
+    }),
     resolvePublic: publicReads.resolve,
     resolveWaitable: publicReads.resolveWaitable,
     liveRoom: publicReads.liveRoom,

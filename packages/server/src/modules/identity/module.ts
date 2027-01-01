@@ -24,6 +24,13 @@ import {
   emailListingModerated,
   emailRoomFlagged,
 } from './application/listing-emails.js';
+import { exportPersonData, type PersonRecords } from './application/data-export.js';
+import {
+  emailDailySummary,
+  emailScamReport,
+  emailVerificationDecision,
+  type StaffWork,
+} from './application/staff-emails.js';
 import {
   registerAdminAuthRoutes,
   registerAdminRoutes,
@@ -61,7 +68,14 @@ const HOUR = 3_600_000;
 
 export function createIdentityModule(
   platform: Platform,
-  modules: { audit: AuditApi; notifications: NotificationsApi; landlords: LandlordsApi },
+  modules: {
+    audit: AuditApi;
+    notifications: NotificationsApi;
+    landlords: LandlordsApi;
+    /** Counts from the modules that hold work for staff. */
+    staffWork: () => Promise<Omit<StaffWork, 'contactRequests'>>;
+    personRecords: PersonRecords;
+  },
 ): { module: AppModule; api: IdentityApi } {
   const getDb = () => platform.db.get();
   const { crypto, config } = platform;
@@ -159,6 +173,16 @@ export function createIdentityModule(
     },
     registerJobs: (scheduler) => {
       scheduler.register({
+        name: 'identity.dailyStaffSummary',
+        schedule: { dailyAtSast: '07:00' },
+        run: async () => {
+          await emailDailySummary(deps, {
+            ...(await modules.staffWork()),
+            contactRequests: (await contactAdmin.listOpen()).length,
+          });
+        },
+      });
+      scheduler.register({
         name: 'identity.purgeInvites',
         schedule: { dailyAtSast: '03:15' },
         run: async () => {
@@ -186,7 +210,14 @@ export function createIdentityModule(
       registerAdminAuthRoutes(routers.adminAuth, routeContext);
       registerAdminRoutes(routers.admin, routeContext);
       registerAdminSearchRoutes(routers.admin, routeContext);
-      registerAccountAdminRoutes(routers.admin, accountAdmin);
+      registerAccountAdminRoutes(routers.admin, accountAdmin, (adminId, input) =>
+        exportPersonData(
+          deps,
+          { contactAdmin, blindIndex: crypto.blindIndex, records: modules.personRecords },
+          adminId,
+          input,
+        ),
+      );
       registerInviteAdminRoutes(routers.admin, invites);
       registerAcceptRoute(routers.public, '/auth/accept-invite', 'landlord', invites);
       registerAcceptRoute(routers.adminAuth, '/accept-invite', 'admin', invites);
@@ -208,6 +239,12 @@ export function createIdentityModule(
       );
       bus.subscribe('ListingFlagThresholdReached', 'identity.emailRoomFlagged', (event) =>
         emailRoomFlagged(deps, event),
+      );
+      bus.subscribe('VerificationDecided', 'identity.emailVerification', (event) =>
+        emailVerificationDecision(deps, event),
+      );
+      bus.subscribe('ScamReported', 'identity.emailScamReport', (event) =>
+        emailScamReport(deps, event),
       );
       bus.subscribe('ListingModerated', 'identity.emailListingModerated', (event) =>
         emailListingModerated(deps, event),

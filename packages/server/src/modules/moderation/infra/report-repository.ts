@@ -157,6 +157,9 @@ export function createReportRepository(deps: { getDb: () => Db; cipher: FieldCip
     countOpenFlags: (listingId: string): Promise<number> =>
       reports().countDocuments({ listingId, kind: 'unavailable', status: 'open' }),
 
+    countOpenScams: (listingId: string): Promise<number> =>
+      reports().countDocuments({ listingId, reason: 'suspected_scam', status: 'open' }),
+
     /**
      * Marks the oldest open flag. Returns false if it was already marked, so concurrent flags
      * produce one notification.

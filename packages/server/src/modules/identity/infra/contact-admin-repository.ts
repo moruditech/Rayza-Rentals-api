@@ -96,6 +96,28 @@ export function createContactAdminRepository(deps: {
       return found.map((doc) => doc._id.toHexString());
     },
 
+    /** Every request made with this number, open or closed, for a data export. */
+    findByMobileIndex: async (mobileIdx: Buffer) => {
+      const docs = await requests().find({ mobileIdx }).toArray();
+      return Promise.all(
+        docs.map(async (doc) => {
+          const id = doc._id.toHexString();
+          const read = (value: Buffer, field: string) =>
+            deps.cipher.decryptString(value, {
+              collection: CONTACT_ADMIN_COLLECTION,
+              field,
+              docId: id,
+            });
+          return {
+            name: await read(doc.name, 'name'),
+            mobile: await read(doc.mobile, 'mobile'),
+            message: await read(doc.message, 'message'),
+            createdAt: doc.createdAt.toISOString(),
+          };
+        }),
+      );
+    },
+
     reindex: async (): Promise<number> => {
       let count = 0;
       for await (const doc of requests().find({})) {

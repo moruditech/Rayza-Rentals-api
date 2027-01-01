@@ -266,6 +266,53 @@ export function createReviewService(deps: {
       );
     },
 
+    /** Undoes a suspension. The room waits for review like a new one. */
+    liftSuspension: async (adminId: string, id: string): Promise<void> => {
+      const record = await listings.findById(id);
+      if (record === null) throw new AppError('NOT_FOUND');
+      const status = nextStatus(record.status, 'liftSuspension');
+      if (status === null) {
+        throw new AppError('CONFLICT', { message: 'This listing is not suspended.' });
+      }
+      const now = deps.clock.now();
+      const saved = await listings.applyReview(
+        id,
+        record.updatedAt,
+        {
+          status,
+          set: { submittedAt: now },
+          unset: ['reviewNote', 'reviewOnRelist', 'freeFrom', 'changesSubmittedAt'],
+        },
+        now,
+      );
+      if (saved === null) throw stale();
+      if (record.approved !== null) {
+        await listings.clearApproved(id);
+        await publish(id, () => deleteUnused(record, { ...saved, approved: null }));
+      }
+      await audit(adminId, 'listing.suspension_lifted', id);
+      await publish(id, () =>
+        deps.events.publish('ListingStatusChanged', {
+          listingId: id,
+          landlordUserId: saved.landlordUserId,
+          from: record.status,
+          to: saved.status,
+        }),
+      );
+      await publish(id, () =>
+        deps.events.publish('ListingReviewed', {
+          listingId: id,
+          landlordUserId: saved.landlordUserId,
+          outcome: 'suspension_lifted',
+          areaName: saved.areaName,
+          reason: '',
+        }),
+      );
+    },
+
+    /** Rooms waiting for a reviewer, for the daily staff summary. */
+    countPending: async (): Promise<number> => (await listings.listPending()).length,
+
     recordVisit: async (adminId: string, id: string): Promise<void> => {
       const record = await listings.findById(id);
       if (record === null) throw new AppError('NOT_FOUND');

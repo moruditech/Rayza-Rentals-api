@@ -23,10 +23,18 @@ const userId = (req: Request): string => {
 const listingId = (req: Request): string => String(req.params['listingId'] ?? '');
 const param = (req: Request, name: string): string => String(req.params[name] ?? '');
 
+export interface RentApi {
+  /** A landlord's rent records, and any kept about this number as a tenant. */
+  exportFor(input: { userId: string | null; mobile: string | null }): Promise<{
+    asLandlord: unknown[];
+    asTenant: unknown[];
+  }>;
+}
+
 export function createRentModule(
   platform: Platform,
   modules: { listings: ListingsApi; landlords: LandlordsApi; audit: AuditApi },
-): { module: AppModule } {
+): { module: AppModule; api: RentApi } {
   const tenancies = createTenancyRepository({
     getDb: () => platform.db.get(),
     cipher: platform.crypto.fieldCipher,
@@ -138,5 +146,19 @@ export function createRentModule(
       bus.subscribe('LandlordDataDeleted', 'rent.onLandlordDeleted', service.forgetLandlord);
     },
   };
-  return { module };
+  const api: RentApi = {
+    exportFor: async ({ userId, mobile }) => ({
+      asLandlord:
+        userId === null
+          ? []
+          : (await tenancies.list(userId)).map(({ listingId, data }) => ({ listingId, ...data })),
+      asTenant:
+        mobile === null
+          ? []
+          : (await tenancies.all())
+              .filter(({ data }) => data.mobile === mobile)
+              .map(({ listingId, data }) => ({ listingId, ...data })),
+    }),
+  };
+  return { module, api };
 }

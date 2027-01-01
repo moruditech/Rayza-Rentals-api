@@ -59,6 +59,8 @@ export interface ListingsService {
   get(userId: string, id: string): Promise<ListingDto>;
   create(userId: string, propertyId: string): Promise<ListingDto>;
   update(userId: string, id: string, patch: ListingPatch): Promise<ListingDto>;
+  /** A new draft with the same details and no photos. */
+  copy(userId: string, id: string): Promise<ListingDto>;
   remove(userId: string, id: string): Promise<void>;
   /** Coming soon: sets or removes the date a rented room will be free. */
   comingSoon(userId: string, id: string, freeFrom: string | null): Promise<ListingDto>;
@@ -98,8 +100,14 @@ export interface ListingsDeps {
 const DAY_MS = 86_400_000;
 const NOT_EDITABLE = 'This listing cannot be changed now.';
 const COMING_SOON_MAX_DAYS = 90;
-/** The status change an edit causes: a rejected listing becomes a draft again. A live one stays live. */
-function statusChangeForEdit(status: ListingStatus): StatusChange | null {
+/**
+ * The status change an edit causes: a rejected listing becomes a draft again, and a live one stays live.
+ * A rented room with a change to a review field is checked on relist, and stops being "coming soon".
+ */
+function statusChangeForEdit(status: ListingStatus, reviewable: boolean): StatusChange | null {
+  if (status === 'rented' && reviewable) {
+    return { status, set: { reviewOnRelist: true }, unset: ['freeFrom'] };
+  }
   return status === 'rejected' ? { status: 'draft', unset: ['reviewNote'] } : null;
 }
 
@@ -112,6 +120,11 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
     const found = await listings.findOwned(userId, id);
     if (found === null) throw new AppError('NOT_FOUND');
     return found;
+  }
+
+  /** A rented room is reviewed on relist instead of keeping an approved version. */
+  async function keepApproved(record: ListingRecord): Promise<void> {
+    if (record.status !== 'rented') await deps.approved.keep(record);
   }
 
   function assertEditable(record: ListingRecord): void {
@@ -141,7 +154,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       ...(fields === undefined ? {} : { fields }),
     });
 
-  return {
+  const service: ListingsService = {
     list: async (userId) => (await listings.listOwned(userId)).map(dto),
 
     get: async (userId, id) => dto(await owned(userId, id)),
@@ -227,9 +240,9 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       if (propertyChanged) changed.push('propertyId', 'areaId');
       if (changed.length === 0) return dto(record);
 
-      const change = statusChangeForEdit(record.status);
       const reviewable = requiresReview(changed);
-      if (reviewable) await deps.approved.keep(record);
+      const change = statusChangeForEdit(record.status, reviewable);
+      if (reviewable) await keepApproved(record);
       const saved = await listings.save(
         userId,
         id,
@@ -246,6 +259,35 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       await audit(userId, 'listing.updated', id, changed);
       await announce(saved, record.status);
       return dto(await owned(userId, id));
+    },
+
+    copy: async (userId, id) => {
+      const source = await owned(userId, id);
+      const created = await service.create(userId, source.propertyId);
+      const fields: ListingFields = {
+        ...(source.roomType === null ? {} : { roomType: source.roomType }),
+        ...(source.rentCents === null ? {} : { rentCents: source.rentCents }),
+        ...(source.depositCents === null ? {} : { depositCents: source.depositCents }),
+        ...(source.sharing === null ? {} : { sharing: source.sharing }),
+        ...(source.occupants === null ? {} : { occupants: source.occupants }),
+        inclusions: source.inclusions,
+        otherInclusions: source.otherInclusions,
+        rules: source.rules,
+        description: source.description,
+        terms: source.terms,
+      };
+      const saved = await listings.save(
+        userId,
+        created.id,
+        ['draft'],
+        fields,
+        null,
+        deps.clock.now(),
+      );
+      if (saved === null)
+        throw new AppError('CONFLICT', { message: 'The copy failed. Try again.' });
+      await audit(userId, 'listing.copied', created.id);
+      return dto(saved);
     },
 
     remove: async (userId, id) => {
@@ -295,8 +337,8 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       await enforceLimit(deps.photoLimiter, userId);
 
       const stored = await deps.media.storePhoto({ listingId: id, bytes });
-      const change = statusChangeForEdit(record.status);
-      await deps.approved.keep(record);
+      const change = statusChangeForEdit(record.status, true);
+      await keepApproved(record);
       const saved = await listings.addPhoto(
         userId,
         id,
@@ -329,8 +371,8 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
     removePhoto: async (userId, id, photoId) => {
       const record = await owned(userId, id);
       assertEditable(record);
-      const change = statusChangeForEdit(record.status);
-      await deps.approved.keep(record);
+      const change = statusChangeForEdit(record.status, true);
+      await keepApproved(record);
       const result = await listings.removePhoto(
         userId,
         id,
@@ -513,6 +555,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       for (const room of rooms) await deps.approved.settle(userId, room.id);
     },
   };
+  return service;
 }
 
 /** Audit action names are lowercase, dotted codes (FR-A4). */

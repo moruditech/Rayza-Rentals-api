@@ -60,11 +60,8 @@ describe('listing status machine (SDD 6.2)', () => {
     }
   });
 
-  it('lets the landlord edit everything except rented and suspended listings', () => {
-    expect(LISTING_STATUSES.filter((status) => !isEditable(status))).toEqual([
-      'rented',
-      'suspended',
-    ]);
+  it('lets the landlord edit everything except suspended listings', () => {
+    expect(LISTING_STATUSES.filter((status) => !isEditable(status))).toEqual(['suspended']);
   });
 
   it('lists where an action can start, for conditional updates', () => {

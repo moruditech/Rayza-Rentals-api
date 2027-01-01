@@ -189,6 +189,7 @@ export interface StatusChange {
     expiresAt?: Date;
     publishedAt?: Date;
     lastConfirmedAvailableAt?: Date;
+    reviewOnRelist?: boolean;
   };
   unset?: Array<'reviewNote' | 'expiresAt' | 'reviewOnRelist' | 'freeFrom' | 'changesSubmittedAt'>;
 }
