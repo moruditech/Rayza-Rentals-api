@@ -32,7 +32,7 @@ export async function exportPersonData(
     account:
       user === null
         ? null
-        : { ...profile, role: user.role, status: user.status, createdAt: user.createdAt },
+        : { ...profile, role: user.role, status: user.status },
     contactRequests:
       mobile === null
         ? []
