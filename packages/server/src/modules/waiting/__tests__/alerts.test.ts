@@ -30,7 +30,7 @@ describe('a waiting list address', () => {
     await setStatusDirectly(env.h, room.listingId, 'rented');
     const slug = String((await listingDoc(env.h, room.listingId))?.['slug']);
     const join = () =>
-      env.h.post(`/api/public/listings/${slug}/waiting-list`, { email: 'wait@example.com' });
+      env.h.post(`/api/listings/${slug}/waiting-list`, { email: 'wait@example.com' });
     expect((await join()).status).toBe(204);
     expect((await join()).status).toBe(204);
     expect(await queued('waiting_confirm')).toBe(1);
@@ -44,8 +44,8 @@ describe('a waiting list address', () => {
     expect(await counts()).toEqual([]);
 
     const token = await confirmToken('wait@example.com');
-    expect((await env.h.post('/api/public/waiting-list/confirm', { token })).status).toBe(204);
-    expect((await env.h.post('/api/public/waiting-list/confirm', { token })).status).toBe(404);
+    expect((await env.h.post('/api/waiting-list/confirm', { token })).status).toBe(204);
+    expect((await env.h.post('/api/waiting-list/confirm', { token })).status).toBe(404);
     expect(await counts()).toHaveLength(1);
   });
 });
@@ -53,7 +53,7 @@ describe('a waiting list address', () => {
 describe('an area alert', () => {
   it('emails a confirmed address about a new room within its rent, once', async () => {
     const watch = (email: string, maxRentCents?: number) =>
-      env.h.post('/api/public/area-alerts', {
+      env.h.post('/api/area-alerts', {
         email,
         areaId: env.areaId,
         ...(maxRentCents === undefined ? {} : { maxRentCents }),
@@ -63,7 +63,7 @@ describe('an area alert', () => {
     expect((await watch('silent@example.com')).status).toBe(204);
     for (const email of ['any@example.com', 'cheap@example.com']) {
       const token = await confirmToken(email);
-      expect((await env.h.post('/api/public/waiting-list/confirm', { token })).status).toBe(204);
+      expect((await env.h.post('/api/waiting-list/confirm', { token })).status).toBe(204);
     }
 
     await publishRoom(env);
@@ -71,7 +71,7 @@ describe('an area alert', () => {
 
     await env.h.deliverEmails();
     const stop = tokenFromEmail(lastEmailTo(env.h.emails, 'any@example.com'), '/unsubscribe');
-    await env.h.post('/api/public/waiting-list/unsubscribe', { token: stop });
+    await env.h.post('/api/waiting-list/unsubscribe', { token: stop });
     expect(await db().collection('areaAlerts').countDocuments()).toBe(2);
   });
 });
@@ -79,7 +79,7 @@ describe('an area alert', () => {
 describe('search filters', () => {
   it('filters by what is included, sharing and move-in date', async () => {
     const total = async (query: string) =>
-      ((await env.h.get(`/api/public/listings?${query}`)).body as { total: number }).total;
+      ((await env.h.get(`/api/listings?${query}`)).body as { total: number }).total;
     const room = await publishRoom(env);
     const all = await total('');
     await db()
