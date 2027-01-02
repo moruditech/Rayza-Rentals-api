@@ -13,6 +13,7 @@ interface ContactRequestDoc {
   nameIdx: Buffer[];
   status: 'open' | 'closed';
   createdAt: Date;
+  closedAt?: Date;
 }
 
 /**
@@ -79,11 +80,34 @@ export function createContactAdminRepository(deps: {
       );
     },
 
-    close: async (id: string): Promise<boolean> =>
+    /** Removes requests past their retention period and returns their ids. */
+    removeExpired: async (closedBefore: Date, createdBefore: Date): Promise<string[]> => {
+      const found = await requests()
+        .find(
+          {
+            $or: [
+              { status: 'closed', closedAt: { $lt: closedBefore } },
+              // Closed before closing dates were kept.
+              {
+                status: 'closed',
+                closedAt: { $exists: false },
+                createdAt: { $lt: closedBefore },
+              },
+              { createdAt: { $lt: createdBefore } },
+            ],
+          },
+          { projection: { _id: 1 } },
+        )
+        .toArray();
+      await requests().deleteMany({ _id: { $in: found.map((doc) => doc._id) } });
+      return found.map((doc) => doc._id.toHexString());
+    },
+
+    close: async (id: string, now: Date): Promise<boolean> =>
       (
         await requests().updateOne(
           { _id: new ObjectId(id), status: 'open' },
-          { $set: { status: 'closed' } },
+          { $set: { status: 'closed', closedAt: now } },
         )
       ).modifiedCount === 1,
 

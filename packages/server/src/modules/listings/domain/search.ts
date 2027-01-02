@@ -17,6 +17,12 @@ export interface SearchRow {
   rentCents: number;
   roomType: string | null;
   terms: Readonly<Record<string, boolean>>;
+  /** Water and electricity are both included. */
+  utilities: boolean;
+  /** Null if the landlord never said. */
+  privateRoom: boolean | null;
+  /** YYYY-MM-DD. Null means now. */
+  availableFrom: string | null;
   visited: boolean;
   /** When the landlord last confirmed the room, or when it went live. */
   confirmedAt: number;
@@ -30,6 +36,10 @@ export interface SearchFilters {
   roomType?: string | undefined;
   terms: readonly string[];
   visitedOnly: boolean;
+  utilitiesOnly?: boolean | undefined;
+  sharing?: 'private' | 'shared' | undefined;
+  /** YYYY-MM-DD: the room must be free on or before this day. */
+  availableBy?: string | undefined;
 }
 
 type Skip = 'area' | 'type' | 'rent' | 'maxRent';
@@ -44,6 +54,12 @@ export function matches(row: SearchRow, filters: SearchFilters, skip?: Skip): bo
       return false;
   }
   if (filters.visitedOnly && !row.visited) return false;
+  if (filters.utilitiesOnly === true && !row.utilities) return false;
+  if (filters.sharing !== undefined && row.privateRoom !== (filters.sharing === 'private'))
+    return false;
+  const { availableBy } = filters;
+  if (availableBy !== undefined && row.availableFrom !== null && row.availableFrom > availableBy)
+    return false;
   return filters.terms.every((term) => row.terms[term] === true);
 }
 

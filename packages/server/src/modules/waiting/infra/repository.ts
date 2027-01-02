@@ -15,6 +15,8 @@ interface WaitingDoc {
   tokenHash: string;
   token: Buffer;
   createdAt: Date;
+  /** Set until the address is confirmed. The entry is deleted when this time comes. */
+  expiresAt?: Date;
   notifiedAt?: Date;
 }
 
@@ -34,7 +36,15 @@ export function createWaitingRepository(deps: {
   return {
     count: (listingId: string): Promise<number> => entries().countDocuments({ listingId }),
 
-    /** Does nothing if this email is already on the room's list. */
+    confirm: async (tokenHash: string, now: Date): Promise<boolean> =>
+      (
+        await entries().updateOne(
+          { tokenHash, expiresAt: { $gt: now } },
+          { $unset: { expiresAt: '' } },
+        )
+      ).modifiedCount === 1,
+
+    /** False, and nothing changes, if this email is already on the room's list. */
     add: async (
       input: {
         listingId: string;
@@ -44,7 +54,8 @@ export function createWaitingRepository(deps: {
         tokenHash: string;
       },
       now: Date,
-    ): Promise<void> => {
+      expiresAt: Date,
+    ): Promise<boolean> => {
       const id = new ObjectId();
       const owner = input.landlordUserId;
       try {
@@ -57,16 +68,19 @@ export function createWaitingRepository(deps: {
           tokenHash: input.tokenHash,
           token: await deps.cipher.encryptString(input.token, owner, ctx('token', id)),
           createdAt: now,
+          expiresAt,
         });
+        return true;
       } catch (error) {
         if ((error as { code?: unknown }).code !== 11000) throw error;
+        return false;
       }
     },
 
     /** Takes the next person not yet told, so two events cannot email them twice. */
     claim: async (listingId: string, now: Date) => {
       const doc = await entries().findOneAndUpdate(
-        { listingId, notifiedAt: { $exists: false } },
+        { listingId, notifiedAt: { $exists: false }, expiresAt: { $exists: false } },
         { $set: { notifiedAt: now } },
       );
       if (doc === null) return null;
@@ -106,7 +120,7 @@ export function createWaitingRepository(deps: {
       (
         await entries()
           .aggregate<{ _id: string; count: number }>([
-            { $match: { landlordUserId } },
+            { $match: { landlordUserId, expiresAt: { $exists: false } } },
             { $group: { _id: '$listingId', count: { $sum: 1 } } },
           ])
           .toArray()
@@ -120,6 +134,10 @@ export function createWaitingRepository(deps: {
       );
       await collection.createIndex({ tokenHash: 1 }, { name: 'by_token' });
       await collection.createIndex({ landlordUserId: 1 }, { name: 'by_landlord' });
+      await collection.createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0, name: 'unconfirmed_ttl' },
+      );
       await collection.createIndex(
         { createdAt: 1 },
         { expireAfterSeconds: KEPT_SECONDS, name: 'old_entries_ttl' },

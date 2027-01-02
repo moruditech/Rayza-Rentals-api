@@ -43,6 +43,11 @@ export interface TemplateDataMap {
   admin_scam_report: { areaName: string; url: string };
   account_suspended: { reason: string };
   account_reinstated: Record<string, never>;
+  /** Nothing else is sent until the address is confirmed with this link. */
+  waiting_confirm: { areaName: string; url: string };
+  area_alert_confirm: { areaName: string; upTo: string; url: string };
+  /** A new room for someone's area alert. */
+  area_room: { areaName: string; rent: string; url: string; unsubscribeUrl: string };
   /** To people on a room's waiting list. Both addresses are on the tenant site. */
   room_available: { areaName: string; url: string; unsubscribeUrl: string };
   /** To administrators: visitors say a room is taken (FR-S3). */
@@ -326,6 +331,49 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
         buttonText: 'Answer now',
         url: link(appUrl, '/confirm-availability', data.token),
         outro: 'It takes one tap. You can also renew it on your dashboard.',
+      }),
+    }),
+  },
+  waiting_confirm: {
+    priority: 1,
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'Confirm your email address',
+      ...layout({
+        name: recipientName,
+        intro: `Confirm that we may email you when the room in ${data.areaName} is listed again.`,
+        buttonText: 'Confirm',
+        url: String(data.url),
+        outro: 'If you did not ask for this, ignore this email. The link works for 2 days.',
+      }),
+    }),
+  },
+  area_alert_confirm: {
+    priority: 1,
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: 'Confirm your room alert',
+      ...layout({
+        name: recipientName,
+        intro: `Confirm that we may email you new rooms in ${data.areaName}${data.upTo}.`,
+        buttonText: 'Confirm',
+        url: String(data.url),
+        outro: 'If you did not ask for this, ignore this email. The link works for 2 days.',
+      }),
+    }),
+  },
+  area_room: {
+    priority: 2,
+    needsLink: false,
+    render: (data, { recipientName }) => ({
+      subject: `A new room in ${data.areaName}`,
+      ...layout({
+        name: recipientName,
+        intro: `A room in ${data.areaName} is listed at ${data.rent} a month.`,
+        buttonText: 'See the room',
+        url: String(data.url),
+        outro: 'You get this because you asked us to email you.',
+        unsubscribeUrl: data.unsubscribeUrl,
       }),
     }),
   },

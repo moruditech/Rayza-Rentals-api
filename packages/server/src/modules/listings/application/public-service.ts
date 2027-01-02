@@ -150,7 +150,9 @@ export function createPublicService(deps: {
     /** A rented or coming soon room that people may wait for. */
     resolveWaitable: async (slug: string) => {
       const record = await deps.listings.findRentedBySlug(slug);
-      return record === null ? null : { id: record.id, landlordUserId: record.landlordUserId };
+      return record === null
+        ? null
+        : { id: record.id, landlordUserId: record.landlordUserId, areaName: record.areaName };
     },
 
     /** What an email about a room needs, or null if the room is not live. */
@@ -159,7 +161,12 @@ export function createPublicService(deps: {
       if (record === null || record.status !== 'active') return null;
       const open = await deps.listings.findPublicBySlug(record.slug, deps.clock.now());
       if (open === null || deps.appUrl === null) return null;
-      return { areaName: open.areaName, url: `${deps.appUrl}/rooms/${record.slug}` };
+      return {
+        areaId: open.areaId,
+        areaName: open.areaName,
+        rentCents: open.rentCents ?? 0,
+        url: `${deps.appUrl}/rooms/${record.slug}`,
+      };
     },
 
     /**

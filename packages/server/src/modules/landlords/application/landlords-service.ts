@@ -56,6 +56,8 @@ export function createLandlordsService(deps: {
   audit: AuditApi;
   clock: Clock;
   destroyUserKey: (userId: string) => Promise<boolean>;
+  /** Remembers the ID, so a restore can delete the account again. */
+  recordDeletion: (userId: string) => Promise<void>;
 }): LandlordsApi {
   const { repository } = deps;
   return {
@@ -109,6 +111,8 @@ export function createLandlordsService(deps: {
     },
 
     deleteData: async ({ userId, adminId }) => {
+      // First, so that a restored backup can never bring the account back unnoticed.
+      await deps.recordDeletion(userId);
       await deps.destroyUserKey(userId);
       // The profile goes last, so a failed step can simply be run again.
       await deps.events.publish('LandlordDataDeleted', { landlordUserId: userId });

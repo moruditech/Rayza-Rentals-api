@@ -3,7 +3,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { memoryStorage } from '../../../test-support/memory-storage.js';
 import { startTestMongo, type TestMongo } from '../../../test-support/mongo.js';
 import { removeTestData } from '../../../app/maintenance.js';
-import { backupKey, createArchive, readArchive, restoreArchive, runBackup } from '../index.js';
+import {
+  backupKey,
+  copyPhotos,
+  createArchive,
+  deletedAccountIds,
+  loadArchive,
+  readArchive,
+  recordDeletedAccount,
+  removeArchive,
+  restoreArchive,
+  runBackup,
+  saveArchive,
+  storeSafetyCopy,
+} from '../index.js';
 
 const passphrase = 'a long passphrase for tests';
 const superIdx = Buffer.alloc(32, 1);
@@ -98,5 +111,59 @@ describe('removing test data', () => {
   it('refuses when the email is not a super administrator', async () => {
     await expect(removeTestData(db, testIdx, true)).rejects.toThrow(/Nothing was changed/);
     expect(await db.collection('users').countDocuments()).toBe(2);
+  });
+});
+
+describe('what a restore and expiry must not lose or keep', () => {
+  const now = new Date('2026-12-01T00:00:00Z');
+
+  it('stores a big backup in parts and removes all of them', async () => {
+    const storage = memoryStorage();
+    const big = Buffer.from('0123456789');
+    await saveArchive(storage.privateBucket, 'big', big, 4);
+    expect(storage.privateObjects.size).toBe(4);
+    expect(await loadArchive(storage.privateBucket, 'big')).toEqual(big);
+    await removeArchive(storage.privateBucket, 'big');
+    expect(storage.privateObjects.size).toBe(0);
+  });
+
+  it('remembers deleted accounts through a restore and a lost database', async () => {
+    const storage = memoryStorage();
+    const archive = await createArchive(db, passphrase);
+    await recordDeletedAccount(db, storage, 'a'.repeat(24), now);
+    await restoreArchive(db, archive, passphrase);
+    expect(await deletedAccountIds(db, storage)).toEqual(['a'.repeat(24)]);
+    await db.dropDatabase();
+    expect(await deletedAccountIds(db, storage)).toEqual(['a'.repeat(24)]);
+  });
+
+  it('expires safety copies after 30 days', async () => {
+    const storage = memoryStorage();
+    const name = await storeSafetyCopy({ db, storage, passphrase, now }, 'before-restore');
+    await runBackup({ db, storage, passphrase, now: new Date('2026-12-20T00:00:00Z') });
+    expect(storage.privateObjects.has(backupKey(name))).toBe(true);
+    await runBackup({ db, storage, passphrase, now: new Date('2027-01-05T00:00:00Z') });
+    expect(storage.privateObjects.has(backupKey(name))).toBe(false);
+  });
+
+  it('copies photos, and drops a copy 30 days after the photo goes', async () => {
+    const source = memoryStorage();
+    const target = memoryStorage();
+    await source.publicBucket.put('a.webp', Buffer.from('a'), { contentType: 'image/webp' });
+    const run = (keys: string[], at: string) =>
+      copyPhotos({
+        db,
+        source: source.publicBucket,
+        target: target.publicBucket,
+        keys,
+        now: new Date(at),
+      });
+    expect(await run(['a.webp', 'gone.webp'], '2026-12-01')).toMatchObject({
+      copied: 1,
+      failed: 1,
+    });
+    expect(await run([], '2026-12-02')).toMatchObject({ removed: 0 });
+    expect(await run([], '2027-01-02')).toMatchObject({ removed: 1 });
+    expect(target.publicObjects.size).toBe(0);
   });
 });

@@ -8,6 +8,9 @@ export interface StaffWork {
   visits: number;
   reports: number;
   contactRequests: number;
+  /** Since the last summary. */
+  failedEmails: number;
+  failedJobs: readonly string[];
 }
 
 async function activeStaff(deps: IdentityDeps) {
@@ -35,6 +38,10 @@ function lines(role: StaffRole, work: StaffWork): string {
     // Only super administrators handle account requests.
     role === 'super_admin'
       ? plural(work.contactRequests, 'contact request', 'contact requests')
+      : '',
+    role === 'super_admin' ? plural(work.failedEmails, 'email not sent', 'emails not sent') : '',
+    role === 'super_admin' && work.failedJobs.length > 0
+      ? `failed jobs: ${work.failedJobs.join(', ')}`
       : '',
   ]
     .filter(Boolean)

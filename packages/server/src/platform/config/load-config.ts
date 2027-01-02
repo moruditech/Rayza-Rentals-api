@@ -222,6 +222,42 @@ export function loadConfig(env: Env): AppConfig {
         }
       : null;
 
+  // ---- Photo copies (a second Cloudinary account) --------------------------------------
+  const copyNote = 'Room photos have no second copy.';
+  remember(env['PHOTO_BACKUP_API_SECRET']);
+  const copyParts = {
+    cloudName: take(
+      'PHOTO_BACKUP_CLOUD_NAME',
+      'feature',
+      parseString(env['PHOTO_BACKUP_CLOUD_NAME']),
+      copyNote,
+    ),
+    apiKey: take(
+      'PHOTO_BACKUP_API_KEY',
+      'feature',
+      parseString(env['PHOTO_BACKUP_API_KEY']),
+      copyNote,
+    ),
+    apiSecret: take(
+      'PHOTO_BACKUP_API_SECRET',
+      'feature',
+      parseString(env['PHOTO_BACKUP_API_SECRET']),
+      copyNote,
+    ),
+  };
+  // A copy in the same account would protect nothing.
+  const photoBackup =
+    copyParts.cloudName !== null &&
+    copyParts.apiKey !== null &&
+    copyParts.apiSecret !== null &&
+    copyParts.cloudName !== cloudinary?.cloudName
+      ? {
+          cloudName: copyParts.cloudName,
+          apiKey: copyParts.apiKey,
+          apiSecret: copyParts.apiSecret,
+        }
+      : null;
+
   // ---- Email (Mailjet) ------------------------------------------------------------------
   const mailNote = 'Emails are held in the outbox until Mailjet is configured.';
   remember(env['MAILJET_API_KEY']);
@@ -370,6 +406,7 @@ export function loadConfig(env: Env): AppConfig {
     assetsUrl,
     r2,
     cloudinary,
+    photoBackup,
     mailjet,
     backup,
     kek,

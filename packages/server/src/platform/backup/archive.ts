@@ -10,8 +10,11 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const HEADER_BYTES = MAGIC.length + SALT_BYTES + IV_BYTES + TAG_BYTES;
 
-/** Locks of running jobs. They belong to the running servers, not to the data. */
-const NOT_DATA = new Set(['jobLocks']);
+/**
+ * Not part of a backup, and left alone by a restore: job locks belong to the running servers, and
+ * the other two record what has happened to backups and accounts since.
+ */
+const NOT_DATA = new Set(['jobLocks', 'deletedAccounts', 'safetyCopies']);
 
 const compress = promisify(gzip);
 const expand = promisify(gunzip);

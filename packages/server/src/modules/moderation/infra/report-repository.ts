@@ -213,6 +213,11 @@ export function createReportRepository(deps: { getDb: () => Db; cipher: FieldCip
 
     ensureIndexes: async (db: Db): Promise<void> => {
       const collection = db.collection(REPORTS_COLLECTION);
+      // Resolved reports are deleted after a year.
+      await collection.createIndex(
+        { resolvedAt: 1 },
+        { expireAfterSeconds: 365 * 86_400, name: 'resolved_ttl' },
+      );
       await collection.createIndex({ status: 1, createdAt: 1 }, { name: 'queue' });
       await collection.createIndex({ listingId: 1, kind: 1, status: 1 }, { name: 'by_listing' });
       await collection.createIndex(

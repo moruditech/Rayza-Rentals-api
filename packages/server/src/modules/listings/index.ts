@@ -21,7 +21,11 @@ declare module '../../platform/events/event-map.js' {
       listingId: string;
       landlordUserId: string;
       outcome:
-        'approved' | 'rejected' | 'changes_requested' | 'changes_refused' | 'suspension_lifted';
+        | 'approved'
+        | 'rejected'
+        | 'changes_requested'
+        | 'changes_refused'
+        | 'suspension_lifted';
       areaName: string;
       reason: string;
     };
@@ -31,3 +35,4 @@ declare module '../../platform/events/event-map.js' {
     PhotoAdded: { listingId: string; landlordUserId: string; photoId: string; phash: string };
   }
 }
+export { rand } from './application/wording.js';

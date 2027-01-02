@@ -73,6 +73,8 @@ export interface AppConfig {
   /** When set, images and documents are stored here and R2 is not used. */
   readonly cloudinary: CloudinaryConfig | null;
   readonly mailjet: MailjetConfig | null;
+  /** A second Cloudinary account that keeps a copy of the room photos. */
+  readonly photoBackup: CloudinaryConfig | null;
   /** Null without a valid passphrase: no daily backup is made. */
   readonly backup: BackupConfig | null;
   readonly kek: KekConfig | null;

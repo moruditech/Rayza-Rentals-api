@@ -1,10 +1,18 @@
 import { z } from 'zod';
 import { emailSchema, personNameSchema, saMobileSchema } from './common.js';
+import { objectIdSchema } from './listings.js';
 
 const cents = z.number().int().min(1).max(100_000_000);
 
 /** Joining the waiting list of a rented or coming soon room. */
 export const waitingJoinSchema = z.object({ email: emailSchema });
+
+/** "Email me new rooms in this area", optionally under a rent. */
+export const areaAlertSchema = z.object({
+  email: emailSchema,
+  areaId: objectIdSchema,
+  maxRentCents: cents.optional(),
+});
 
 export const tenantCreateSchema = z.object({
   name: personNameSchema,
