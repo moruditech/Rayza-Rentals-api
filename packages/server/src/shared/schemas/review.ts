@@ -5,7 +5,6 @@ import type { ListingDto, PhotoDto } from './listings.js';
 export const MAX_DOCUMENTS = 4;
 export const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 
-const id = z.string().regex(/^[a-f0-9]{24}$/, 'Choose one from the list.');
 const note = z.string().trim().max(500, 'Use 500 characters or fewer.');
 
 const needsReason = (value: { decision: string; reason?: string | undefined }): boolean =>
