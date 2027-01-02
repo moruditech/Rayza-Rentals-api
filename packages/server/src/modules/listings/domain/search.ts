@@ -42,7 +42,7 @@ export interface SearchFilters {
   availableBy?: string | undefined;
 }
 
-type Skip = 'area' | 'type' | 'rent' | 'maxRent';
+type Skip = 'area' | 'type' | 'rent' | 'maxRent' | 'sharing';
 
 export function matches(row: SearchRow, filters: SearchFilters, skip?: Skip): boolean {
   const { areaId, roomType, minRentCents, maxRentCents } = filters;
@@ -55,7 +55,8 @@ export function matches(row: SearchRow, filters: SearchFilters, skip?: Skip): bo
   }
   if (filters.visitedOnly && !row.visited) return false;
   if (filters.utilitiesOnly === true && !row.utilities) return false;
-  if (filters.sharing !== undefined && row.privateRoom !== (filters.sharing === 'private'))
+  const { sharing } = filters;
+  if (skip !== 'sharing' && sharing !== undefined && row.privateRoom !== (sharing === 'private'))
     return false;
   const { availableBy } = filters;
   if (availableBy !== undefined && row.availableFrom !== null && row.availableFrom > availableBy)
@@ -128,6 +129,10 @@ export interface SearchFacets {
   roomTypes: Record<string, number>;
   /** Rooms in the result that accept each term. */
   terms: Record<string, number>;
+  /** Rooms in the result with water and electricity included. */
+  utilities: number;
+  /** Rooms of each kind, with every filter except this one applied. */
+  sharing: { private: number; shared: number };
   /** Rooms in the result that staff have visited. */
   visited: number;
   /** Eight bars of R300, the last one open ended. Every filter except rent is applied. */
@@ -145,6 +150,8 @@ export function facetsOf(
   const roomTypes: Record<string, number> = {};
   const terms: Record<string, number> = Object.fromEntries(termKeys.map((term) => [term, 0]));
   const rentHistogram = Array.from({ length: HISTOGRAM_BINS }, () => 0);
+  const sharing = { private: 0, shared: 0 };
+  let utilities = 0;
   let visited = 0;
   let withoutMaxRent = 0;
   for (const row of rows) {
@@ -156,9 +163,21 @@ export function facetsOf(
       rentHistogram[bin] = (rentHistogram[bin] ?? 0) + 1;
     }
     if (matches(row, filters, 'maxRent')) withoutMaxRent += 1;
+    if (row.privateRoom !== null && matches(row, filters, 'sharing'))
+      sharing[row.privateRoom ? 'private' : 'shared'] += 1;
     if (!matches(row, filters)) continue;
     if (row.visited) visited += 1;
+    if (row.utilities) utilities += 1;
     for (const term of termKeys) if (row.terms[term]) terms[term] = (terms[term] ?? 0) + 1;
   }
-  return { areas, roomTypes, terms, visited, rentHistogram, withoutMaxRent };
+  return {
+    areas,
+    roomTypes,
+    terms,
+    utilities,
+    sharing,
+    visited,
+    rentHistogram,
+    withoutMaxRent,
+  };
 }

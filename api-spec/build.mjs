@@ -130,6 +130,11 @@ const schemas = {
         description: 'Rooms per room type, with every filter except the room type applied.',
       },
       terms: { ...map(int), description: 'Rooms in the result that accept each term.' },
+      utilities: { ...int, description: 'Rooms in the result with water and electricity.' },
+      sharing: {
+        ...obj({ private: int, shared: int }),
+        description: 'Private and shared rooms, with every filter except this one applied.',
+      },
       visited: { ...int, description: 'Rooms in the result that staff have visited.' },
       rentHistogram: {
         ...arr(int),

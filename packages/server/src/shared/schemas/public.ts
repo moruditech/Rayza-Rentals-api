@@ -96,6 +96,8 @@ export interface ListingSearchPageDto {
     areas: Record<string, number>;
     roomTypes: Record<string, number>;
     terms: Record<string, number>;
+    utilities: number;
+    sharing: { private: number; shared: number };
     visited: number;
     rentHistogram: number[];
     withoutMaxRent: number;
