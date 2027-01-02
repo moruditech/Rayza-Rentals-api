@@ -47,6 +47,8 @@ export interface Scheduler {
   /** Stops the timers, waits for running jobs and releases their locks. */
   stop(): Promise<void>;
   jobs(): JobStatus[];
+  /** Jobs whose latest run failed, if it was after the given time. */
+  failedSince(since: Date): Promise<string[]>;
   ensureIndexes(db: Db): Promise<void>;
 }
 
@@ -292,6 +294,13 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         nextRunAt: state.nextRunAt,
         running: state.running !== null,
       })),
+
+    failedSince: async (since) =>
+      (
+        await locks()
+          .find({ lastStatus: 'error', lastStartedAt: { $gte: since } })
+          .toArray()
+      ).map((lock) => lock._id),
 
     ensureIndexes: async () => {
       // _id is the only key. Nothing else to index.

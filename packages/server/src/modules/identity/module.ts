@@ -2,6 +2,7 @@ import { createTestLandlord, type TestLandlordInput } from './application/test-a
 import type { RequestHandler } from 'express';
 import type { AppModule } from '../../app/module.js';
 import type { Platform } from '../../app/platform.js';
+import { MS_PER_DAY } from '../../platform/clock/index.js';
 import type { AuditApi } from '../audit/index.js';
 import type { LandlordsApi } from '../landlords/index.js';
 import type { NotificationsApi } from '../notifications/index.js';
@@ -180,6 +181,17 @@ export function createIdentityModule(
             ...(await modules.staffWork()),
             contactRequests: (await contactAdmin.listOpen()).length,
           });
+        },
+      });
+      // Contact requests are kept 90 days after they are closed, and never more than a year.
+      scheduler.register({
+        name: 'identity.purgeContactRequests',
+        schedule: { dailyAtSast: '03:30' },
+        run: async ({ now }) => {
+          const before = (days: number) => new Date(now.getTime() - days * MS_PER_DAY);
+          for (const id of await contactAdmin.removeExpired(before(90), before(365))) {
+            await crypto.dataKeys.destroyUserKey(id);
+          }
         },
       });
       scheduler.register({

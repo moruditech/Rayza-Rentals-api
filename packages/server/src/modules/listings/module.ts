@@ -1,4 +1,6 @@
 import type { ContactChannel, ListingStatus, RoomType } from '../../shared/index.js';
+import { copyPhotos, PHOTO_COPIES_COLLECTION } from '../../platform/backup/index.js';
+import { createPhotoCopyBucket } from '../../platform/storage/index.js';
 import type { AppModule } from '../../app/module.js';
 import type { Platform } from '../../app/platform.js';
 import type { AuditApi } from '../audit/index.js';
@@ -36,9 +38,13 @@ export interface ListingsApi {
     slug: string,
   ): Promise<{ id: string; landlordUserId: string; comingSoon?: boolean } | null>;
   /** A rented or coming soon room that people may wait for. */
-  resolveWaitable(slug: string): Promise<{ id: string; landlordUserId: string } | null>;
-  /** The area and address of a live room, for an email. */
-  liveRoom(id: string): Promise<{ areaName: string; url: string } | null>;
+  resolveWaitable(
+    slug: string,
+  ): Promise<{ id: string; landlordUserId: string; areaName: string } | null>;
+  /** The area, rent and address of a live room, for an email. */
+  liveRoom(
+    id: string,
+  ): Promise<{ areaId: string; areaName: string; rentCents: number; url: string } | null>;
   /** The landlord's own room, or null. */
   ownedRoom(
     landlordUserId: string,
@@ -157,7 +163,7 @@ export function createListingsModule(
 
   const module: AppModule = {
     name: 'listings',
-    collections: [PROPERTIES_COLLECTION, LISTINGS_COLLECTION],
+    collections: [PROPERTIES_COLLECTION, LISTINGS_COLLECTION, PHOTO_COPIES_COLLECTION],
     registerIndexes: async (db) => {
       await listingsRepo.ensureIndexes(db);
       await propertiesRepo.ensureIndexes(db);
@@ -172,6 +178,26 @@ export function createListingsModule(
       scheduler.register(createExpireJob(freshness));
       scheduler.register(createConsistencyJob(freshness));
       scheduler.register(createPhotoPurgeJob(freshness));
+      const { photoBackup } = platform.config;
+      if (photoBackup === null) return;
+      const target = createPhotoCopyBucket(photoBackup);
+      scheduler.register({
+        name: 'listings.photoCopy',
+        schedule: { dailyAtSast: '02:00' },
+        lockMs: 30 * 60 * 1000,
+        run: async ({ now, logger: jobLogger }) => {
+          const result = await copyPhotos({
+            db: getDb(),
+            source: platform.storage.publicBucket,
+            target,
+            keys: await listingsRepo.photoKeys(),
+            now,
+          });
+          jobLogger.info('Photos copied', result);
+          // Fails the job, so the daily staff summary says so.
+          if (result.failed > 0) throw new Error(`${result.failed} photos could not be copied`);
+        },
+      });
     },
     registerSubscriptions: (bus) => {
       bus.subscribe('LandlordSuspended', 'listings.onSuspended', (event) =>

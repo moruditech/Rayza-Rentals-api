@@ -1,5 +1,6 @@
 export {
   createObjectStorage,
+  createPhotoCopyBucket,
   type ObjectBucket,
   type ObjectStorage,
   type PutOptions,

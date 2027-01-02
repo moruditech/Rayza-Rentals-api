@@ -44,7 +44,7 @@ export function createAccountAdminService(
       ),
 
     closeContactRequest: async (adminId: string, id: string, outcome: string): Promise<void> => {
-      if (!(await extra.contactAdmin.close(id))) throw new AppError('NOT_FOUND');
+      if (!(await extra.contactAdmin.close(id, deps.clock.now()))) throw new AppError('NOT_FOUND');
       await deps.audit.record({
         actor: { id: adminId, role: 'admin' },
         action: 'contact_request.closed',

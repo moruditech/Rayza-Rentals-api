@@ -5,7 +5,7 @@
 //
 // "delete" needs today's date, so a command left behind in a build cannot delete data later.
 import { removeTestData } from '../dist/app/maintenance.js';
-import { storeArchive } from '../dist/platform/backup/index.js';
+import { storeSafetyCopy } from '../dist/platform/backup/index.js';
 import { sastDay } from '../dist/platform/clock/index.js';
 import { connectForBackup, finish } from './lib.mjs';
 
@@ -28,8 +28,7 @@ try {
   const preview = await removeTestData(deps.db, emailIdx, false);
   let counts = preview;
   if (mode === 'delete') {
-    const name = `before-cleanup-${Date.now()}`;
-    await storeArchive(deps, name);
+    const name = await storeSafetyCopy(deps, 'before-cleanup');
     console.log(`Backup stored first: ${name}`);
     counts = await removeTestData(deps.db, emailIdx, true);
   }

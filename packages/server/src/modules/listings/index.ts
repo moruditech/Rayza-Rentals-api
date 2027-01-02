@@ -31,3 +31,4 @@ declare module '../../platform/events/event-map.js' {
     PhotoAdded: { listingId: string; landlordUserId: string; photoId: string; phash: string };
   }
 }
+export { rand } from './application/wording.js';

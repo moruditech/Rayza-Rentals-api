@@ -286,6 +286,8 @@ export interface ListingRepository {
 
   /** Public reads (FR-T1 to FR-T3). Only rooms that pass the public rule are ever returned (D-01). */
   publicRows(now: Date): Promise<SearchRow[]>;
+  /** The storage keys of every room photo that still exists. */
+  photoKeys(): Promise<string[]>;
   /** Public rooms by ID, in the order given. A room that stopped being public is left out. */
   findPublicByIds(ids: readonly string[], now: Date): Promise<ListingRecord[]>;
   findPublicBySlug(slug: string, now: Date): Promise<ListingRecord | null>;
@@ -720,6 +722,11 @@ export function createListingRepository(deps: {
               rentCents: 1,
               roomType: 1,
               terms: 1,
+              inclusions: 1,
+              sharing: 1,
+              status: 1,
+              availableFrom: 1,
+              freeFrom: 1,
               visited: 1,
               tier: 1,
               lastConfirmedAvailableAt: 1,
@@ -737,10 +744,30 @@ export function createListingRepository(deps: {
         rentCents: (doc.approved === undefined ? doc.rentCents : doc.approved.rentCents) ?? 0,
         roomType: doc.roomType ?? null,
         terms: doc.terms,
+        utilities: doc.inclusions.includes('water') && doc.inclusions.includes('electricity'),
+        privateRoom: doc.sharing === undefined ? null : doc.sharing === 'private_room',
+        // A rented room shown as coming soon is free from its own date.
+        availableFrom: (doc.status === 'rented' ? doc.freeFrom : doc.availableFrom) ?? null,
         visited: (doc.approved?.visited ?? doc.visited) === true || doc.tier === 'visited',
         confirmedAt: (doc.lastConfirmedAvailableAt ?? doc.publishedAt ?? doc.createdAt).getTime(),
         updatedAt: doc.updatedAt,
       })),
+
+    photoKeys: async () => {
+      const docs = await listings()
+        .find(
+          { photosPurgedAt: { $exists: false } },
+          { projection: { photos: 1, 'approved.photos': 1 } },
+        )
+        .toArray();
+      const keys = docs.flatMap((doc) =>
+        [...(doc.photos ?? []), ...(doc.approved?.photos ?? [])].flatMap((photo) => [
+          photo.thumbKey,
+          photo.displayKey,
+        ]),
+      );
+      return [...new Set(keys)];
+    },
 
     findPublicByIds: async (ids, now) => {
       const docs = await listings()

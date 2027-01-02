@@ -130,6 +130,11 @@ const schemas = {
         description: 'Rooms per room type, with every filter except the room type applied.',
       },
       terms: { ...map(int), description: 'Rooms in the result that accept each term.' },
+      utilities: { ...int, description: 'Rooms in the result with water and electricity.' },
+      sharing: {
+        ...obj({ private: int, shared: int }),
+        description: 'Private and shared rooms, with every filter except this one applied.',
+      },
       visited: { ...int, description: 'Rooms in the result that staff have visited.' },
       rentHistogram: {
         ...arr(int),
@@ -457,6 +462,9 @@ op('get', '/api/listings', 'Search public rooms, 12 a page (cached 1 minute)', {
     roomType: one(S.ROOM_TYPES),
     terms: { type: 'string', description: 'Comma separated' },
     visitedOnly: bool,
+    utilitiesOnly: bool,
+    sharing: one(['private', 'shared']),
+    availableBy: { type: 'string', format: 'date' },
     sort: one(['recent', 'rent_asc', 'rent_desc', 'verification']),
     cursor: str,
   },
@@ -632,6 +640,14 @@ op('post', '/api/listings/{slug}/waiting-list', 'Email me when this room is list
 });
 op('post', '/api/waiting-list/unsubscribe', 'Leave a waiting list with the emailed link', {
   body: z.object({ token: z.string() }),
+  status: 204,
+});
+op('post', '/api/waiting-list/confirm', 'Confirm an address with the emailed link', {
+  body: z.object({ token: z.string() }),
+  status: 204,
+});
+op('post', '/api/area-alerts', 'Email me new rooms in this area', {
+  body: S.areaAlertSchema,
   status: 204,
 });
 op('get', '/api/receipts/{code}', 'Check a rent receipt', { response: ref('ReceiptCheck') });

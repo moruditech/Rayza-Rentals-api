@@ -1,3 +1,4 @@
+import { recordDeletedAccount } from '../../platform/backup/index.js';
 import type { AppModule } from '../../app/module.js';
 import type { Platform } from '../../app/platform.js';
 import type { AuditApi } from '../audit/index.js';
@@ -19,6 +20,19 @@ export function createLandlordsModule(
     audit: modules.audit,
     clock: platform.clock,
     destroyUserKey: (userId) => platform.crypto.dataKeys.destroyUserKey(userId),
+    recordDeletion: async (userId) => {
+      try {
+        await recordDeletedAccount(
+          platform.db.get(),
+          platform.storage,
+          userId,
+          platform.clock.now(),
+        );
+      } catch (error) {
+        // The database copy is written first. Deleting must not wait for storage.
+        platform.logger.error('The list of deleted accounts was not copied to storage', { error });
+      }
+    },
   });
   const module: AppModule = {
     name: 'landlords',

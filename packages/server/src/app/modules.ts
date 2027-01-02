@@ -69,6 +69,7 @@ export function createModules(platform: Platform): ModuleSet {
   const availability = createAvailabilityModule(platform, { listings: listings.api });
   const waiting = createWaitingModule(platform, {
     listings: listings.api,
+    locations: locations.api,
     notifications: notifications.api,
   });
   const rent = createRentModule(platform, {
@@ -76,6 +77,7 @@ export function createModules(platform: Platform): ModuleSet {
     landlords: landlords.api,
     audit: audit.api,
   });
+  const yesterday = () => new Date(platform.clock.now().getTime() - 24 * 60 * 60 * 1000);
   const identity = createIdentityModule(platform, {
     audit: audit.api,
     notifications: notifications.api,
@@ -84,6 +86,8 @@ export function createModules(platform: Platform): ModuleSet {
       rooms: await listings.api.countPending(),
       ...(await verification.api.countPending()),
       reports: await moderation.api.countOpen(),
+      failedEmails: await notifications.api.failedSince(yesterday()),
+      failedJobs: await platform.scheduler.failedSince(yesterday()),
     }),
     personRecords: async ({ userId, email, mobile }) => ({
       ...(userId === null

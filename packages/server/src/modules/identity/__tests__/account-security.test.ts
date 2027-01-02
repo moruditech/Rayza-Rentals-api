@@ -50,7 +50,15 @@ const login = (identifier: string, password: string) =>
   h.post('/api/auth/login', { identifier, password, keepSignedIn: false });
 
 async function mailedToken(address: string, path: string): Promise<string> {
-  await h.deliverEmails();
+  // A forgotten-password email is queued after the answer is sent, so it may take a moment.
+  await expect
+    .poll(async () => {
+      await h.deliverEmails();
+      return h.emails.some(
+        (email) => email.to.email === address && email.text.includes(`${path}?token=`),
+      );
+    })
+    .toBe(true);
   return tokenFromEmail(lastEmailTo(h.emails, address), path);
 }
 
@@ -87,7 +95,6 @@ describe('an administrator’s own account', () => {
   it('resets a forgotten password from the admin site', async () => {
     const admin = await superAdmin('forgetful@example.com');
     await h.post('/api/admin/auth/forgot-password', { identifier: admin.email });
-    await h.running.composition.platform.scheduler.runNow('notifications.send-outbox');
     const token = await mailedToken(admin.email, '/reset-password');
     const reset = await h.post('/api/admin/auth/reset-password', {
       token,

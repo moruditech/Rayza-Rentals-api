@@ -25,6 +25,7 @@ interface OutboxDoc {
   nextAttemptAt: Date;
   createdAt: Date;
   sentAt?: Date;
+  failedAt?: Date;
   lastError?: string;
   providerMessageId?: string;
   /** TTL: finished records are deleted after the retention period. */
@@ -53,6 +54,7 @@ export interface DueEmail {
 export interface OutboxRepository {
   insert(email: NewOutboxEmail, now: Date): Promise<string>;
   /** Pending emails due now, highest priority first, then oldest first. */
+  countFailedSince(since: Date): Promise<number>;
   findDue(
     now: Date,
     limit: number,
@@ -160,6 +162,9 @@ export function createOutboxRepository(deps: {
 
     countPending: () => collection().countDocuments({ status: 'pending' }),
 
+    countFailedSince: (since) =>
+      collection().countDocuments({ status: 'failed', failedAt: { $gte: since } }),
+
     markSent: async (id, now, providerMessageId) => {
       await collection().updateOne(
         { _id: new ObjectId(id) },
@@ -187,7 +192,13 @@ export function createOutboxRepository(deps: {
       await collection().updateOne(
         { _id: new ObjectId(id) },
         {
-          $set: { status: 'failed', attempts, lastError: reason, deleteAfter: finished(now) },
+          $set: {
+            status: 'failed',
+            attempts,
+            lastError: reason,
+            failedAt: now,
+            deleteAfter: finished(now),
+          },
           $unset: { payload: '' },
         },
       );

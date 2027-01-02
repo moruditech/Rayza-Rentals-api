@@ -32,6 +32,12 @@ export const listingSearchSchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((value) => value === 'true'),
+  utilitiesOnly: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
+  sharing: z.enum(['private', 'shared']).optional(),
+  availableBy: z.iso.date().optional(),
   sort: z.enum(['recent', 'rent_asc', 'rent_desc', 'verification']).default('recent'),
   cursor: z.string().max(200).optional(),
 });
@@ -90,6 +96,8 @@ export interface ListingSearchPageDto {
     areas: Record<string, number>;
     roomTypes: Record<string, number>;
     terms: Record<string, number>;
+    utilities: number;
+    sharing: { private: number; shared: number };
     visited: number;
     rentHistogram: number[];
     withoutMaxRent: number;

@@ -26,7 +26,8 @@ export interface AuditQuery {
 
 /**
  * Append-only (FR-A4): this repository can insert and read. It has no update or delete method,
- * and nothing else in the application touches the collection.
+ * and nothing else in the application touches the collection. The database removes entries after
+ * two years.
  */
 export interface AuditRepository {
   append(entry: AuditEntryInput, at: Date): Promise<void>;
@@ -92,6 +93,7 @@ export function createAuditRepository(getDb: () => Db): AuditRepository {
       );
       await logs.createIndex({ actorId: 1, _id: -1 }, { name: 'actor_time' });
       await logs.createIndex({ action: 1, _id: -1 }, { name: 'action_time' });
+      await logs.createIndex({ at: 1 }, { expireAfterSeconds: 2 * 365 * 86_400, name: 'old_ttl' });
     },
   };
 }

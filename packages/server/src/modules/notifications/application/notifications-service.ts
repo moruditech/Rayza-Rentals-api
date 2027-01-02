@@ -42,6 +42,8 @@ export interface NotificationsApi {
   canSend(): boolean;
   /** Emails waiting to be sent. The admin console shows a banner when email is not configured and this is above zero. */
   pendingCount(): Promise<number>;
+  /** Emails given up on after the given time. */
+  failedSince(since: Date): Promise<number>;
 }
 
 export function createNotificationsService(deps: {
@@ -86,5 +88,6 @@ export function createNotificationsService(deps: {
       if (!outcome.ok) throw new AppError('SERVICE_UNAVAILABLE');
     },
     pendingCount: () => deps.repository.countPending(),
+    failedSince: (since) => deps.repository.countFailedSince(since),
   };
 }

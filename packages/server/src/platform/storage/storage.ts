@@ -6,7 +6,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { AppError } from '../../shared/index.js';
-import type { AppConfig, IntegrationStatus, R2Config } from '../config/types.js';
+import type { AppConfig, CloudinaryConfig, IntegrationStatus, R2Config } from '../config/types.js';
 import type { Logger } from '../logging/logger.js';
 import type { ObjectBucket, PutOptions } from './bucket.js';
 import { cloudinaryBucket, cloudinaryPublicUrl, type Fetch } from './cloudinary.js';
@@ -42,6 +42,11 @@ function unavailableBucket(): ObjectBucket {
     throw new AppError('FEATURE_UNAVAILABLE');
   };
   return { put: fail, get: fail, delete: fail };
+}
+
+/** The public side of a second Cloudinary account, for copies of the room photos. */
+export function createPhotoCopyBucket(config: CloudinaryConfig, send: Fetch = fetch): ObjectBucket {
+  return cloudinaryBucket(config, 'public', send);
 }
 
 /** Cloudinary when its keys are set, else Cloudflare R2, else a not-configured adapter (D-23). */

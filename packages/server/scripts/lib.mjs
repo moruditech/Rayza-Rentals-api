@@ -39,7 +39,7 @@ export async function connectForBackup() {
     passphrase: platform.config.backup.passphrase,
     now: new Date(),
   };
-  return { platform, deps };
+  return { platform, apis: composed.apis, deps };
 }
 
 export async function finish(platform) {
