@@ -109,25 +109,28 @@ export async function emailVisitUpdate(
   const { areaName, detail } = event;
   switch (event.kind) {
     case 'scheduled':
-      return deps.notifications.enqueue({
+      await deps.notifications.enqueue({
         template: 'visit_scheduled',
         to,
         data: { areaName, day: detail },
       });
+      return;
     case 'declined':
-      return deps.notifications.enqueue({
+      await deps.notifications.enqueue({
         template: 'visit_declined',
         to,
         data: { areaName, reason: detail },
       });
+      return;
     case 'needs_fixing':
-      return deps.notifications.enqueue({
+      await deps.notifications.enqueue({
         template: 'visit_needs_fixing',
         to,
         data: { areaName, list: detail },
       });
+      return;
     case 'not_genuine':
-      return deps.notifications.enqueue({
+      await deps.notifications.enqueue({
         template: 'listing_suspended',
         to,
         data: { areaName, reason: 'Our visit found it is not as advertised.' },
