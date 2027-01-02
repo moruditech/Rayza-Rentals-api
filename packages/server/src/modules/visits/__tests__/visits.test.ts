@@ -299,7 +299,7 @@ describe('agent photos', () => {
     expect(stored?.[1].body.subarray(0, 2)).not.toEqual(Buffer.from([0xff, 0xd8]));
     const url = body<AdminVisitDto>(added).photos[0]?.url ?? '';
     expect((await env.h.get(url, staff())).headers['content-type']).toBe('image/jpeg');
-    expect((await env.h.get(url, { cookie: landlord.cookie })).status).toBe(401);
+    expect((await env.h.get(url, { cookie: landlord.cookie })).status).toBe(403);
   });
 });
 
