@@ -66,6 +66,7 @@ export function createPublicService(deps: {
       // A past or unreviewed date is not shown.
       freeFrom: open === null || record.status !== 'rented' ? null : record.freeFrom,
       taken: open === null,
+      visitedAt: record.visited ? (record.visitedAt?.toISOString() ?? null) : null,
       terms: record.terms,
       depositCents: record.depositCents,
       inclusions: record.inclusions,

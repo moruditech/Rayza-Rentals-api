@@ -162,28 +162,8 @@ export function createVerificationRepository(deps: {
       return toRecord(doc);
     },
 
-    createVisitRequest: async (
-      landlordUserId: string,
-      listingId: string,
-      note: string,
-      now: Date,
-      preferredDay?: string,
-    ): Promise<Verification> => {
-      const _id = new ObjectId();
-      const doc: VerificationDoc = {
-        _id,
-        landlordUserId,
-        kind: 'visit',
-        status: 'submitted',
-        listingId,
-        ...(preferredDay === undefined ? {} : { preferredDay }),
-        note: await deps.cipher.encryptString(note, landlordUserId, ctx('note', _id.toHexString())),
-        documents: [],
-        links: [],
-        createdAt: now,
-      };
-      await all().insertOne(doc);
-      return toRecord(doc);
+    removeVisitRequest: async (id: string): Promise<void> => {
+      await all().deleteOne({ _id: new ObjectId(id), kind: 'visit' });
     },
 
     /** Records a decision once. Returns false if it was already decided. */

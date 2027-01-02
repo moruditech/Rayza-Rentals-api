@@ -44,9 +44,4 @@ export function registerAdminListingRoutes(router: Router, review: ReviewService
     await review.liftSuspension(adminId(req), objectIdSchema.parse(req.params['id']));
     res.status(204).end();
   });
-
-  router.post('/listings/:id/visit', async (req, res) => {
-    await review.recordVisit(adminId(req), objectIdSchema.parse(req.params['id']));
-    res.status(204).end();
-  });
 }

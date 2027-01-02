@@ -24,6 +24,7 @@ const ALLOWED_DEPENDENCIES = {
   verification: ['landlords', 'notifications', 'audit'],
   availability: ['listings', 'notifications', 'audit'],
   moderation: ['listings', 'landlords', 'media', 'notifications', 'audit'],
+  visits: ['listings', 'landlords', 'audit'],
   analytics: ['listings'],
   notifications: [],
   audit: [],

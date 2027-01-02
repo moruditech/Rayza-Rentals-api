@@ -19,14 +19,16 @@ const RULES: ReadonlyArray<[method: string, path: RegExp, roles: readonly StaffR
   ['GET', /^\/landlords\/[^/]+\/rooms$/, BOTH],
   ['POST', /^\/landlords$/, AGENT],
   ['POST', /^\/landlords\/[^/]+\/invite$/, AGENT],
-  // Field agents see visit requests only. The verification routes filter them.
-  ['GET', /^\/verifications$/, BOTH],
-  ['POST', /^\/verifications\/[^/]+\/decision$/, BOTH],
+  // Identity documents are not for field agents.
+  ['GET', /^\/verifications$/, REVIEWER],
+  ['POST', /^\/verifications\/[^/]+\/decision$/, REVIEWER],
   ['POST', /^\/verifications\/[^/]+\/documents\/[^/]+\/link$/, REVIEWER],
   ['GET', /^\/verifications\/[^/]+\/documents\/[^/]+$/, REVIEWER],
   ['GET', /^\/listings\/queue$/, REVIEWER],
   ['POST', /^\/listings\/[^/]+\/(decision|number-confirmed|lift-suspension)$/, REVIEWER],
-  ['POST', /^\/listings\/[^/]+\/visit$/, BOTH],
+  // Inspections and the visited badge.
+  ['GET', /^\/visits(\/.*)?$/, BOTH],
+  ['POST', /^\/visits(\/.*)?$/, BOTH],
   ['GET', /^\/reports$/, REVIEWER],
   ['POST', /^\/reports\/[^/]+\/action$/, REVIEWER],
   ['GET', /^\/report-summary$/, REVIEWER],

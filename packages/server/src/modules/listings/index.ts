@@ -3,10 +3,13 @@ import type { ListingStatus } from '../../shared/index.js';
 export type { DocumentsGate } from './application/listings-service.js';
 export type { FreshnessActions, ExpiringRoom } from './application/freshness.js';
 export type { ModerationActions, ModeratedRoom } from './application/moderation-actions.js';
+export type { VisitFacts } from './application/visit-facts.js';
 export { createListingsModule, type ListingsApi } from './module.js';
 
 declare module '../../platform/events/event-map.js' {
   interface EventMap {
+    /** The landlord, or a refused change, altered what a listing says. */
+    ListingEdited: { listingId: string; landlordUserId: string };
     /** A landlord deleted a listing. Its waiting list and rent records go with it. */
     ListingDeleted: { listingId: string; landlordUserId: string };
     /** A listing changed status. Analytics and moderation react (Architecture 3.3, Section 7.2). */

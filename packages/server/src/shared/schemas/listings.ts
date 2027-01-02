@@ -221,6 +221,8 @@ export interface ListingDto {
   /** Coming soon: when a rented room will be free. */
   freeFrom: string | null;
   tier: VerificationTier;
+  /** The day staff inspected the room. Null without the visited badge. */
+  visitedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

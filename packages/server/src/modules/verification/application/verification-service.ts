@@ -19,11 +19,6 @@ const DELETE_AFTER_DAYS = 29;
 const LINK_MINUTES = 5;
 const DAY_MS = 86_400_000;
 
-/** Whether a room is this landlord's. The listings module answers it. */
-export interface ListingOwnership {
-  owns(userId: string, listingId: string): Promise<boolean>;
-}
-
 const toDto = ({ landlordUserId: _owner, ...dto }: Verification): VerificationDto => dto;
 
 export function createVerificationService(deps: {
@@ -32,7 +27,6 @@ export function createVerificationService(deps: {
   audit: AuditApi;
   clock: Clock;
   uploadLimiter: RateLimiter;
-  listings: ListingOwnership;
   events: EventBus;
   logger: Logger;
 }) {
@@ -73,28 +67,6 @@ export function createVerificationService(deps: {
       }
       const created = await repository.createDocuments(userId, clean, deps.clock.now());
       await audit({ id: userId, role: 'landlord' }, 'verification.submitted', created.id);
-      return toDto(created);
-    },
-
-    requestVisit: async (
-      userId: string,
-      listingId: string,
-      note: string,
-      preferredDay?: string,
-    ) => {
-      // Another landlord's room must not reach the administrator's visit list.
-      if (!(await deps.listings.owns(userId, listingId))) throw new AppError('NOT_FOUND');
-      if (await repository.hasPending(userId, 'visit')) {
-        throw new AppError('CONFLICT', { message: 'You already have a visit request waiting.' });
-      }
-      const created = await repository.createVisitRequest(
-        userId,
-        listingId,
-        note,
-        deps.clock.now(),
-        preferredDay,
-      );
-      await audit({ id: userId, role: 'landlord' }, 'verification.visit_requested', created.id);
       return toDto(created);
     },
 

@@ -146,6 +146,15 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
     }
   }
 
+  /** A visit may no longer match the room. */
+  async function edited(listingId: string, landlordUserId: string): Promise<void> {
+    try {
+      await deps.events.publish('ListingEdited', { listingId, landlordUserId });
+    } catch (error) {
+      deps.logger.error('A listing edit handler failed', { listingId, error });
+    }
+  }
+
   const audit = (userId: string, action: string, id: string, fields?: string[]) =>
     deps.audit.record({
       actor: { id: userId, role: 'landlord' },
@@ -257,6 +266,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
         });
       if (reviewable) await deps.approved.settle(userId, id);
       await audit(userId, 'listing.updated', id, changed);
+      await edited(id, userId);
       await announce(saved, record.status);
       return dto(await owned(userId, id));
     },
@@ -354,6 +364,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       }
       await deps.approved.settle(userId, id);
       await audit(userId, 'listing.photo_added', id, ['photos']);
+      await edited(id, userId);
       try {
         await deps.events.publish('PhotoAdded', {
           listingId: id,
@@ -387,6 +398,7 @@ export function createListingsService(deps: ListingsDeps): ListingsService {
       if (!kept.some((photo) => photo.id === photoId)) await deps.media.deletePhoto(result.removed);
       await deps.approved.settle(userId, id);
       await audit(userId, 'listing.photo_removed', id, ['photos']);
+      await edited(id, userId);
       await announce(result.record, record.status);
       return dto(await owned(userId, id));
     },

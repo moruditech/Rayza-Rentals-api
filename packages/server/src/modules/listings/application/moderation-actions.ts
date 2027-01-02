@@ -22,6 +22,8 @@ export interface ModerationActions {
   /** Each returns false if the room's status does not allow it. */
   clearFlag(listingId: string): Promise<boolean>;
   suspend(listingId: string): Promise<boolean>;
+  /** Suspends from any state, for a room found to be fake on a visit. */
+  condemn(listingId: string): Promise<boolean>;
   remove(listingId: string): Promise<boolean>;
   contactNumbers(listingId: string): Promise<string[]>;
   photoHash(listingId: string, photoId: string | null): Promise<string | undefined>;
@@ -64,6 +66,11 @@ export function createModerationActions(deps: {
     },
     clearFlag: (id) => apply(id, 'clearFlag'),
     suspend: (id) => apply(id, 'suspend'),
+    condemn: async (id) => {
+      const found = await listings.findForModeration(id);
+      if (found === null || found.removed) return false;
+      return found.status === 'suspended' ? true : apply(id, 'condemn');
+    },
     remove: (id) => listings.adminSoftDelete(id, deps.clock.now()),
     photoHash: async (listingId, photoId) =>
       (await deps.listings.findForModeration(listingId))?.photos.find(

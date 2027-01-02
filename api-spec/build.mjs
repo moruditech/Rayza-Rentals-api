@@ -71,6 +71,7 @@ const listing = {
   reviewNote: nul(str),
   freeFrom: nul(day),
   tier,
+  visitedAt: nul(time),
   createdAt: time,
   updatedAt: time,
 };
@@ -88,6 +89,85 @@ const verification = {
   decidedAt: nul(time),
 };
 
+const visitStatus = one(S.VISIT_STATUSES);
+
+const visitItem = obj({
+  key: str,
+  kind: one(['address', 'room_type', 'sharing', 'rent', 'deposit', 'included', 'photos', 'rules']),
+  text: nul(str),
+  cents: nul(int),
+  roomType: nul(one(S.ROOM_TYPES)),
+  sharing: nul(one(S.SHARING_ARRANGEMENTS)),
+  inclusion: nul(one(S.INCLUSIONS)),
+  result: nul(one(S.VISIT_RESULTS)),
+  note: str,
+  changed: bool,
+});
+
+const visitSummary = {
+  id: str,
+  listingId: str,
+  status: visitStatus,
+  source: one(['landlord', 'staff']),
+  roomName: str,
+  landlordName: str,
+  preferredDay: nul(day),
+  scheduledDay: nul(day),
+  agentId: nul(str),
+  agentName: nul(str),
+  visitedAt: nul(time),
+  expiresAt: nul(time),
+  live: bool,
+  createdAt: time,
+};
+
+const visitPhoto = obj({ id: str, url: nul(str) });
+
+const adminVisit = {
+  ...visitSummary,
+  address: str,
+  mobile: nul(str),
+  whatsappNumber: nul(str),
+  note: str,
+  items: arr(visitItem),
+  missing: arr(one(['room_type', 'rent', 'sharing', 'photos'])),
+  condition: nul(one(S.ROOM_CONDITIONS)),
+  notes: str,
+  listingPhotos: arr(visitPhoto),
+  photos: arr(visitPhoto),
+  history: arr(
+    obj({
+      id: str,
+      status: visitStatus,
+      at: time,
+      agentName: nul(str),
+      condition: nul(one(S.ROOM_CONDITIONS)),
+    }),
+  ),
+};
+
+const visitRoom = obj({
+  listingId: str,
+  roomName: str,
+  status,
+  badge: nul(one(['visited', 'visited_not_live'])),
+  visitedAt: nul(time),
+  openVisit: nul(obj({ id: str, status: visitStatus })),
+});
+
+const landlordVisit = obj({
+  id: str,
+  listingId: str,
+  roomName: str,
+  status: visitStatus,
+  preferredDay: nul(day),
+  scheduledDay: nul(day),
+  declineReason: nul(str),
+  visitedAt: nul(time),
+  expiresAt: nul(time),
+  fixes: arr(visitItem),
+});
+
 const state = one(['ready', 'not_configured', 'failing']);
 
 const rentSummary = {
@@ -99,6 +179,15 @@ const rentSummary = {
 };
 
 const schemas = {
+  VisitSummary: obj(visitSummary),
+  AdminVisit: obj(adminVisit),
+  VisitRooms: obj({
+    landlordName: str,
+    mobile: nul(str),
+    whatsappNumber: nul(str),
+    items: arr(visitRoom),
+  }),
+  LandlordVisits: obj({ items: arr(landlordVisit), rooms: arr(visitRoom) }),
   Error: obj({
     error: {
       type: 'object',
@@ -150,6 +239,7 @@ const schemas = {
   }),
   PublicListing: obj({
     taken: bool,
+    visitedAt: nul(time),
     ...card,
     terms,
     depositCents: nul(int),
@@ -720,11 +810,16 @@ op('post', '/api/me/verifications', 'Upload up to 4 documents together, 5 MB eac
   response: ref('Verification'),
   limit: '10 an hour',
 });
-op('post', '/api/me/verifications/visit-request', 'Ask for a visit', {
+op('get', '/api/me/visits', 'My visit requests and badges', {
   auth: L,
-  body: S.visitRequestSchema,
+  response: ref('LandlordVisits'),
+});
+op('post', '/api/me/visits', 'Ask for a visit to one or more rooms', {
+  auth: L,
+  body: S.visitAskSchema,
   status: 201,
-  response: ref('Verification'),
+  response: ref('LandlordVisits'),
+  limit: '20 an hour',
 });
 
 op('post', '/api/admin/auth/login', 'Administrator sign-in', {
@@ -896,8 +991,67 @@ op('post', '/api/admin/listings/{id}/number-confirmed', 'Record that a number wa
   body: S.numberConfirmSchema,
   status: 204,
 });
-op('post', '/api/admin/listings/{id}/visit', 'Record a visit', { auth: A, status: 204 });
 op('post', '/api/admin/listings/{id}/lift-suspension', 'Send a suspended room back to review', {
+  auth: A,
+  status: 204,
+});
+op('get', '/api/admin/visits', 'Visits in one list', {
+  auth: A,
+  query: { tab: one(S.VISIT_TABS) },
+  response: obj({ items: arr(ref('VisitSummary')) }),
+});
+op('post', '/api/admin/visits', "Open a room's visit, or start one", {
+  auth: A,
+  body: S.visitStartSchema,
+  status: 201,
+  response: ref('AdminVisit'),
+});
+op('get', '/api/admin/visits/agents', 'Staff who can be given a visit', {
+  auth: A,
+  response: obj({ items: arr(obj({ id: str, name: str })) }),
+});
+op('get', '/api/admin/visits/rooms', 'A landlord’s rooms for a visit', {
+  auth: A,
+  query: { landlord: str },
+  response: ref('VisitRooms'),
+});
+op('get', '/api/admin/visits/{id}', 'One visit with its checklist', {
+  auth: A,
+  response: ref('AdminVisit'),
+});
+op('post', '/api/admin/visits/{id}/schedule', 'Give it an agent and a date', {
+  auth: A,
+  body: S.visitScheduleSchema,
+  status: 204,
+});
+op('post', '/api/admin/visits/{id}/decline', 'Decline with a reason', {
+  auth: A,
+  body: S.visitDeclineSchema,
+  status: 204,
+});
+op('post', '/api/admin/visits/{id}/checks', 'Save one item', {
+  auth: A,
+  body: S.visitCheckSchema,
+  response: ref('AdminVisit'),
+});
+op('post', '/api/admin/visits/{id}/report', 'Save the condition and notes', {
+  auth: A,
+  body: S.visitReportSchema,
+  response: ref('AdminVisit'),
+});
+op('post', '/api/admin/visits/{id}/photos', 'Add a photo, 10 MB', {
+  auth: A,
+  multipart: obj({ photo: { type: 'string', format: 'binary' } }),
+  status: 201,
+  response: ref('AdminVisit'),
+});
+op('get', '/api/admin/visits/{id}/photos/{photoId}', 'One photo (JPEG)', { auth: A });
+op('post', '/api/admin/visits/{id}/finish', 'Record the result', {
+  auth: A,
+  body: S.visitFinishSchema,
+  status: 204,
+});
+op('post', '/api/admin/visits/{id}/confirm', 'Confirm a fix or a change', {
   auth: A,
   status: 204,
 });

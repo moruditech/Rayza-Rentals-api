@@ -10,6 +10,7 @@ import { createMediaModule, type MediaApi } from '../modules/media/index.js';
 import { createModerationModule } from '../modules/moderation/index.js';
 import { createNotificationsModule } from '../modules/notifications/index.js';
 import { createVerificationModule } from '../modules/verification/index.js';
+import { createVisitsModule } from '../modules/visits/index.js';
 import { createWaitingModule } from '../modules/waiting/index.js';
 import { createRentModule } from '../modules/rent/index.js';
 import type { AppModule } from './module.js';
@@ -40,10 +41,6 @@ export function createModules(platform: Platform): ModuleSet {
   const verification = createVerificationModule(platform, {
     audit: audit.api,
     landlords: landlords.api,
-    // Listings is built below, and asked only when a request arrives.
-    listings: {
-      owns: async (userId, id) => (await listings.api.ownedRoom(userId, id)) !== null,
-    },
   });
   const listings = createListingsModule(platform, {
     audit: audit.api,
@@ -77,6 +74,17 @@ export function createModules(platform: Platform): ModuleSet {
     landlords: landlords.api,
     audit: audit.api,
   });
+  // Identity is built below, and asked only when a request arrives.
+  const visits = createVisitsModule(platform, {
+    audit: audit.api,
+    landlords: landlords.api,
+    listings: listings.api,
+    staff: () => identity.api.activeStaff(),
+    legacy: {
+      pending: () => verification.api.pendingVisitRequests(),
+      remove: (id) => verification.api.removeVisitRequest(id),
+    },
+  });
   const yesterday = () => new Date(platform.clock.now().getTime() - 24 * 60 * 60 * 1000);
   const identity = createIdentityModule(platform, {
     audit: audit.api,
@@ -84,7 +92,8 @@ export function createModules(platform: Platform): ModuleSet {
     landlords: landlords.api,
     staffWork: async () => ({
       rooms: await listings.api.countPending(),
-      ...(await verification.api.countPending()),
+      documents: await verification.api.countPending(),
+      visits: await visits.api.countPending(),
       reports: await moderation.api.countOpen(),
       failedEmails: await notifications.api.failedSince(yesterday()),
       failedJobs: await platform.scheduler.failedSince(yesterday()),
@@ -95,6 +104,7 @@ export function createModules(platform: Platform): ModuleSet {
         : {
             ...(await listings.api.exportFor(userId)),
             verifications: await verification.api.exportFor(userId),
+            visits: await visits.api.exportFor(userId),
           }),
       rent: await rent.api.exportFor({ userId, mobile }),
       waitingList: await waiting.api.exportFor(email),
@@ -115,6 +125,7 @@ export function createModules(platform: Platform): ModuleSet {
       availability.module,
       waiting.module,
       rent.module,
+      visits.module,
       identity.module,
       createSystemModule(platform, { notifications: notifications.api }),
     ],

@@ -1,4 +1,4 @@
-import type { ContactChannel, ListingStatus, RoomType } from '../../shared/index.js';
+import type { ContactChannel, ListingStatus } from '../../shared/index.js';
 import { copyPhotos, PHOTO_COPIES_COLLECTION } from '../../platform/backup/index.js';
 import { createPhotoCopyBucket } from '../../platform/storage/index.js';
 import type { AppModule } from '../../app/module.js';
@@ -26,6 +26,8 @@ import { registerAdminListingRoutes } from './api/admin.routes.js';
 import { createReviewService, type NumberChecks } from './application/review-service.js';
 import { createApprovedVersions } from './application/approved.js';
 import { createPropertiesService } from './application/properties-service.js';
+import { roomName } from './application/wording.js';
+import { createVisitFacts, type VisitFacts } from './application/visit-facts.js';
 import { createListingRepository, LISTINGS_COLLECTION } from './infra/listing-repository.js';
 import { createPropertyRepository, PROPERTIES_COLLECTION } from './infra/property-repository.js';
 
@@ -64,16 +66,16 @@ export interface ListingsApi {
   exportFor(userId: string): Promise<{ properties: unknown[]; rooms: unknown[] }>;
   beforeRelist(check: (landlordUserId: string, id: string) => Promise<void>): void;
   idsOwnedBy(landlordUserId: string): Promise<string[]>;
+  /** What an inspection checks a room against. */
+  readonly visits: {
+    one(id: string): Promise<VisitFacts | null>;
+    ofLandlord(landlordUserId: string): Promise<VisitFacts[]>;
+    setVisited(id: string, visitedAt: Date | null): Promise<void>;
+    visitedIds(): Promise<string[]>;
+  };
   readonly moderation: ModerationActions;
   readonly freshness: FreshnessActions;
 }
-
-const ROOM_TYPE_NAMES: Record<RoomType, string> = {
-  single_room: 'Single room',
-  bachelor_flat: 'Bachelor flat',
-  shared_room: 'Shared room',
-  room_with_bathroom: 'Room with bathroom',
-};
 
 export function createListingsModule(
   platform: Platform,
@@ -100,6 +102,8 @@ export function createListingsModule(
   });
   const properties = createPropertiesService({
     approved,
+    events: platform.events,
+    logger: platform.logger.child({ module: 'listings' }),
     properties: propertiesRepo,
     listings: listingsRepo,
     locations: modules.locations,
@@ -238,11 +242,21 @@ export function createListingsModule(
     },
     roomName: async (userId, id) => {
       const record = await listingsRepo.findOwned(userId, id);
-      const type = record?.roomType ? ROOM_TYPE_NAMES[record.roomType] : 'Room';
-      return record === null ? 'Room' : `${type} in ${record.areaName}`;
+      return record === null ? 'Room' : roomName(record.roomType, record.areaName);
     },
     getPublicContact: publicReads.contactLink,
     idsOwnedBy: (userId) => listingsRepo.idsOwnedBy(userId),
+    visits: {
+      ...createVisitFacts({
+        listings: listingsRepo,
+        properties: propertiesRepo,
+        media: modules.media,
+      }),
+      setVisited: async (id, visitedAt) => {
+        await listingsRepo.setVisited(id, visitedAt, platform.clock.now());
+      },
+      visitedIds: () => listingsRepo.visitedIds(),
+    },
     freshness,
     moderation: createModerationActions({
       listings: listingsRepo,

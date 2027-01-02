@@ -24,6 +24,7 @@ export type ListingAction =
   | 'flag'
   | 'clearFlag'
   | 'suspend'
+  | 'condemn'
   | 'liftSuspension'
   | 'renew'
   | 'relist'
@@ -44,6 +45,17 @@ const TRANSITIONS: Record<ListingAction, Partial<Record<ListingStatus, ListingSt
   // A coming soon room is public while rented, so it can be suspended too.
   suspend: { active: 'suspended', flagged: 'suspended', rented: 'suspended' },
   // From active this is "still available": the landlord confirms from the dashboard (FR-L7).
+  // Staff found the room is fake: whatever its state, it cannot go live without a reviewer.
+  condemn: {
+    draft: 'suspended',
+    pending_review: 'suspended',
+    active: 'suspended',
+    flagged: 'suspended',
+    paused: 'suspended',
+    expired: 'suspended',
+    rented: 'suspended',
+    rejected: 'suspended',
+  },
   // A wrong suspension is undone by sending the room to review again.
   liftSuspension: { suspended: 'pending_review' },
   renew: { active: 'active', paused: 'active', expired: 'active' },

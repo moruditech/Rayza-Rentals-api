@@ -61,6 +61,8 @@ interface ListingDoc {
   /** Key of the 1200 by 630 share image in the public bucket (FR-T6). */
   shareImageKey?: string;
   visited?: boolean;
+  /** The day of the inspection that earned the badge. */
+  visitedAt?: Date;
   /** Set while the landlord is suspended: hidden from the public, whatever the status (FR-A3). */
   landlordSuspended?: boolean;
   /** The administrator's reason for a rejection or change request (FR-L5). */
@@ -137,6 +139,7 @@ export interface ListingRecord {
   tier: VerificationTier;
   /** True once a visit to this room is recorded (D-16). Set by verification in Phase 7. */
   visited: boolean;
+  visitedAt: Date | null;
   expiresAt: Date | null;
   lastConfirmedAvailableAt: Date | null;
   publishedAt: Date | null;
@@ -282,7 +285,10 @@ export interface ListingRepository {
     /** The status the room must still have. Waiting for review unless said otherwise. */
     from?: ListingStatus,
   ): Promise<ListingRecord | null>;
-  setVisited(id: string, now: Date): Promise<boolean>;
+  /** Gives the room the visited badge from a date, or takes it away with null. */
+  setVisited(id: string, visitedAt: Date | null, now: Date): Promise<boolean>;
+  /** Rooms that carry the badge. */
+  visitedIds(): Promise<string[]>;
 
   /** Public reads (FR-T1 to FR-T3). Only rooms that pass the public rule are ever returned (D-01). */
   publicRows(now: Date): Promise<SearchRow[]>;
@@ -425,6 +431,7 @@ export function createListingRepository(deps: {
     photos: doc.photos,
     tier: doc.tier,
     visited: doc.visited ?? false,
+    visitedAt: doc.visitedAt ?? null,
     expiresAt: doc.expiresAt ?? null,
     lastConfirmedAvailableAt: doc.lastConfirmedAvailableAt ?? null,
     publishedAt: doc.publishedAt ?? null,
@@ -695,22 +702,31 @@ export function createListingRepository(deps: {
         buildUpdate({}, change, now),
       ),
 
-    setVisited: async (id, now) => {
+    setVisited: async (id, visitedAt, now) => {
       if (!ObjectId.isValid(id)) return false;
+      const _id = new ObjectId(id);
       const result = await listings().updateOne(
-        { _id: new ObjectId(id), deletedAt: { $exists: false } },
-        { $set: { visited: true, updatedAt: now } },
+        { _id, deletedAt: { $exists: false } },
+        visitedAt === null
+          ? { $set: { visited: false, updatedAt: now }, $unset: { visitedAt: '' } }
+          : { $set: { visited: true, visitedAt, updatedAt: now } },
       );
       // The visit counts for the approved version too, if it is the same property.
       await listings().updateOne(
-        {
-          _id: new ObjectId(id),
-          $expr: { $eq: ['$approved.propertyId', '$propertyId'] },
-        },
-        { $set: { 'approved.visited': true } },
+        visitedAt === null
+          ? { _id, approved: { $exists: true } }
+          : { _id, $expr: { $eq: ['$approved.propertyId', '$propertyId'] } },
+        { $set: { 'approved.visited': visitedAt !== null } },
       );
       return result.matchedCount === 1;
     },
+
+    visitedIds: async () =>
+      (
+        await listings()
+          .find({ visited: true, deletedAt: { $exists: false } }, { projection: { _id: 1 } })
+          .toArray()
+      ).map((doc) => doc._id.toHexString()),
 
     publicRows: async (now) =>
       (

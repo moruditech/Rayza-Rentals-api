@@ -112,6 +112,8 @@ export interface SitemapDto {
 
 /** Public listing page (SDD 13.3). Decrypted display fields only. The numbers are never included (FR-S4). */
 export interface PublicListingDto extends Omit<ListingCardDto, 'terms'> {
+  /** The day staff inspected the room, while it carries the badge. */
+  visitedAt: string | null;
   /** Rented. The page stays open for the waiting list, and the landlord cannot be contacted. */
   taken: boolean;
   depositCents: number | null;

@@ -169,6 +169,12 @@ export function createReviewService(deps: {
       : await listings.rejectChanges(id, seenUpdatedAt, reason, now);
     if (saved === null) throw stale();
     await audit(adminId, approve ? 'listing.changes_approved' : 'listing.changes_refused', id);
+    // The old values are back, which a visit may not have seen.
+    if (!approve) {
+      await publish(id, () =>
+        deps.events.publish('ListingEdited', { listingId: id, landlordUserId }),
+      );
+    }
     await publish(id, () => deleteUnused(record, saved));
     if (approve) await publish(id, () => makeShareImage(saved));
     await publish(id, () =>
@@ -313,16 +319,6 @@ export function createReviewService(deps: {
 
     /** Rooms waiting for a reviewer, for the daily staff summary. */
     countPending: async (): Promise<number> => (await listings.listPending()).length,
-
-    recordVisit: async (adminId: string, id: string): Promise<void> => {
-      const record = await listings.findById(id);
-      if (record === null) throw new AppError('NOT_FOUND');
-      if (!(await deps.landlords.canPublish(record.landlordUserId))) {
-        throw new AppError('CONFLICT', { message: "Check the landlord's documents first." });
-      }
-      await listings.setVisited(id, deps.clock.now());
-      await audit(adminId, 'listing.visit_recorded', id);
-    },
   };
 }
 

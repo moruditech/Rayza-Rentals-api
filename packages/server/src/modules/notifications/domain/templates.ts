@@ -37,6 +37,10 @@ export interface TemplateDataMap {
   account_details_changed: { reason: string };
   account_deleted: Record<string, never>;
   verification_approved: { what: string };
+  visit_scheduled: { areaName: string; day: string };
+  visit_declined: { areaName: string; reason: string };
+  /** What an inspection found to differ from the listing. */
+  visit_needs_fixing: { areaName: string; list: string };
   verification_rejected: { what: string; reason: string };
   /** To staff each morning when something is waiting. */
   admin_daily_summary: { lines: string; url: string };
@@ -414,6 +418,19 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
     'Your request was not approved',
     (data) => `Your ${data.what} was not approved. Reason: ${data.reason}`,
   ),
+  visit_scheduled: visitEmail<'visit_scheduled'>(
+    'Your room visit is booked',
+    (data) => `We will visit your room in ${data.areaName} on ${data.day}.`,
+  ),
+  visit_declined: visitEmail<'visit_declined'>(
+    'We cannot visit your room',
+    (data) => `We cannot visit your room in ${data.areaName}. Reason: ${data.reason}`,
+  ),
+  visit_needs_fixing: visitEmail<'visit_needs_fixing'>(
+    'Your room listing needs fixing',
+    (data) =>
+      `Our visit found differences at your room in ${data.areaName}. Please fix: ${data.list}.`,
+  ),
   admin_daily_summary: {
     priority: 3,
     needsLink: false,
@@ -459,6 +476,26 @@ const definitions: { [T in TemplateName]: TemplateDefinition<T> } = {
     }),
   },
 };
+
+function visitEmail<T extends 'visit_scheduled' | 'visit_declined' | 'visit_needs_fixing'>(
+  subject: string,
+  intro: (data: TemplateDataMap[T]) => string,
+): TemplateDefinition<T> {
+  return {
+    priority: 1,
+    needsLink: true,
+    render: (data, { appUrl, recipientName }) => ({
+      subject,
+      ...layout({
+        name: recipientName,
+        intro: intro(data),
+        buttonText: 'Open your dashboard',
+        url: `${appUrl}/verification`,
+        outro: 'Rayza Rentals',
+      }),
+    }),
+  };
+}
 
 /** A short message about the account. */
 function notice<

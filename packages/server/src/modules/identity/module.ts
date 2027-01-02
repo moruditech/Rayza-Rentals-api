@@ -30,6 +30,8 @@ import {
   emailDailySummary,
   emailScamReport,
   emailVerificationDecision,
+  activeStaff,
+  emailVisitUpdate,
   type StaffWork,
 } from './application/staff-emails.js';
 import {
@@ -57,6 +59,8 @@ export interface IdentityApi {
   createTestLandlord(input: TestLandlordInput): Promise<{ userId: string } | null>;
   /** The account registered with this mobile number, if any. */
   mobileOwner(e164: string): Promise<string | null>;
+  /** Staff who can be given a visit. */
+  activeStaff(): Promise<Array<{ id: string; name: string }>>;
   /** Authentication guards for /api/me and /api/admin. */
   readonly guards: { landlord: RequestHandler; admin: RequestHandler };
   /** Creates an administrator. Used by the create-admin script. */
@@ -250,6 +254,9 @@ export function createIdentityModule(
       bus.subscribe('VerificationDecided', 'identity.emailVerification', (event) =>
         emailVerificationDecision(deps, event),
       );
+      bus.subscribe('VisitUpdated', 'identity.emailVisit', (event) =>
+        emailVisitUpdate(deps, event),
+      );
       bus.subscribe('ScamReported', 'identity.emailScamReport', (event) =>
         emailScamReport(deps, event),
       );
@@ -262,6 +269,8 @@ export function createIdentityModule(
   const api: IdentityApi = {
     guards: { landlord: requireLandlord(deps), admin: requireAdmin(deps) },
     mobileOwner: async (e164) => (await users.findByMobile(e164))?.id ?? null,
+    activeStaff: async () =>
+      (await activeStaff(deps)).map(({ userId, name }) => ({ id: userId, name })),
     createAdmin: (input) => createAdmin(deps, input),
     createTestLandlord: (input) => createTestLandlord(deps, input),
     reindex: async () => ({

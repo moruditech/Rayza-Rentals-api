@@ -13,7 +13,7 @@ export interface StaffWork {
   failedJobs: readonly string[];
 }
 
-async function activeStaff(deps: IdentityDeps) {
+export async function activeStaff(deps: IdentityDeps) {
   const out: Array<{ role: StaffRole; userId: string; email: string; name: string }> = [];
   for (const userId of await deps.users.listActiveIdsByRole('admin')) {
     const role = (await deps.users.findById(userId))?.staffRole ?? 'super_admin';
@@ -28,7 +28,7 @@ const plural = (count: number, one: string, many: string) =>
 
 /** Each person is told only about what their role lets them do. */
 function lines(role: StaffRole, work: StaffWork): string {
-  const visits = plural(work.visits, 'visit request', 'visit requests');
+  const visits = plural(work.visits, 'visit to arrange or confirm', 'visits to arrange or confirm');
   if (role === 'field_agent') return visits;
   return [
     plural(work.rooms, 'room to review', 'rooms to review'),
@@ -93,4 +93,44 @@ export async function emailVerificationDecision(
       ? { template: 'verification_approved', to, data: { what } }
       : { template: 'verification_rejected', to, data: { what, reason: event.reason } },
   );
+}
+
+export async function emailVisitUpdate(
+  deps: IdentityDeps,
+  event: {
+    landlordUserId: string;
+    areaName: string;
+    kind: 'scheduled' | 'declined' | 'needs_fixing' | 'not_genuine';
+    detail: string;
+  },
+): Promise<void> {
+  const profile = await deps.users.loadProfile(event.landlordUserId);
+  const to = { userId: event.landlordUserId, email: profile.email, name: profile.fullName };
+  const { areaName, detail } = event;
+  switch (event.kind) {
+    case 'scheduled':
+      return deps.notifications.enqueue({
+        template: 'visit_scheduled',
+        to,
+        data: { areaName, day: detail },
+      });
+    case 'declined':
+      return deps.notifications.enqueue({
+        template: 'visit_declined',
+        to,
+        data: { areaName, reason: detail },
+      });
+    case 'needs_fixing':
+      return deps.notifications.enqueue({
+        template: 'visit_needs_fixing',
+        to,
+        data: { areaName, list: detail },
+      });
+    case 'not_genuine':
+      return deps.notifications.enqueue({
+        template: 'listing_suspended',
+        to,
+        data: { areaName, reason: 'Our visit found it is not as advertised.' },
+      });
+  }
 }

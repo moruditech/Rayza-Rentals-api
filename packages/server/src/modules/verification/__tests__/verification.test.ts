@@ -1,12 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import sharp from 'sharp';
-import type { AdminListingDto, ListingDto, VerificationDto } from '../../../shared/index.js';
+import type { VerificationDto } from '../../../shared/index.js';
 import { signedInAdmin } from '../../../test-support/admin.js';
 import { stripedJpeg } from '../../../test-support/images.js';
 import {
   body,
-  createDraft,
-  createProperty,
   readyListing,
   signedInLandlord,
   startListingEnv,
@@ -310,80 +307,3 @@ describe('document deletion within 30 days (NFR-L3)', () => {
     ).toBe(true);
   });
 });
-
-describe('visit requests (FR-L6, D-16)', () => {
-  it('a recorded visit shows the room as Visited, and a property change clears it', async () => {
-    const admin = await signedInAdmin(env.h);
-    const { cookie } = await signedInLandlord(env.h);
-    const { listingId, propertyId } = await readyListing(env, cookie, { withDocuments: false });
-    const docs = body<VerificationDto>(await sendDocuments(cookie));
-    await env.h.post(
-      `/api/admin/verifications/${docs.id}/decision`,
-      { decision: 'approve' },
-      { cookie: admin.cookie },
-    );
-
-    const request = await env.h.post(
-      '/api/me/verifications/visit-request',
-      { listingId, note: 'Come after 4pm' },
-      { cookie },
-    );
-    expect(request.status).toBe(201);
-    expect(
-      (await env.h.post('/api/me/verifications/visit-request', { listingId }, { cookie })).status,
-    ).toBe(409);
-    expect(
-      JSON.stringify(await db().collection('verifications').find({ kind: 'visit' }).toArray()),
-    ).not.toContain('after 4pm');
-
-    const visit = body<VerificationDto>(request);
-    expect(
-      (await env.h.post(`/api/admin/listings/${listingId}/visit`, {}, { cookie: admin.cookie }))
-        .status,
-    ).toBe(204);
-    await env.h.post(
-      `/api/admin/verifications/${visit.id}/decision`,
-      { decision: 'approve' },
-      { cookie: admin.cookie },
-    );
-    const tier = async () =>
-      body<ListingDto>(await env.h.get(`/api/me/listings/${listingId}`, { cookie })).tier;
-    expect(await tier()).toBe('visited');
-
-    const other = await createProperty(env.h, cookie, env.otherAreaId);
-    await env.h.patch(`/api/me/listings/${listingId}`, { propertyId: other }, { cookie });
-    expect(await tier()).toBe('documents_checked');
-    void createDraft;
-    void propertyId;
-  });
-
-  it("refuses another landlord's room, or one that does not exist", async () => {
-    const owner = await signedInLandlord(env.h);
-    const { listingId } = await readyListing(env, owner.cookie, { withDocuments: false });
-    const other = await signedInLandlord(env.h);
-    for (const id of [listingId, '000000000000000000000000']) {
-      const response = await env.h.post(
-        '/api/me/verifications/visit-request',
-        { listingId: id },
-        { cookie: other.cookie },
-      );
-      expect(response.status).toBe(404);
-    }
-    expect(
-      await db().collection('verifications').countDocuments({ landlordUserId: other.userId }),
-    ).toBe(0);
-  });
-
-  it('cannot record a visit for a landlord whose documents are not checked', async () => {
-    const admin = await signedInAdmin(env.h);
-    const { cookie } = await signedInLandlord(env.h);
-    const { listingId } = await readyListing(env, cookie);
-    expect(
-      (await env.h.post(`/api/admin/listings/${listingId}/visit`, {}, { cookie: admin.cookie }))
-        .status,
-    ).toBe(409);
-  });
-});
-
-void sharp;
-void ({} as AdminListingDto);

@@ -3,10 +3,7 @@ import type { Platform } from '../../app/platform.js';
 import type { AuditApi } from '../audit/index.js';
 import type { LandlordsApi } from '../landlords/index.js';
 import { registerVerificationRoutes } from './api/routes.js';
-import {
-  createVerificationService,
-  type ListingOwnership,
-} from './application/verification-service.js';
+import { createVerificationService } from './application/verification-service.js';
 import {
   createVerificationRepository,
   VERIFICATIONS_COLLECTION,
@@ -18,14 +15,26 @@ export interface VerificationApi {
   /** A listing cannot be submitted without documents (SDD 6.2). */
   hasSubmittedDocuments(userId: string): Promise<boolean>;
   /** Requests waiting for staff. */
-  countPending(): Promise<{ documents: number; visits: number }>;
+  countPending(): Promise<number>;
+  /** Visit requests made before visits had their own records, for the visits module to take over. */
+  pendingVisitRequests(): Promise<
+    Array<{
+      id: string;
+      landlordUserId: string;
+      listingId: string;
+      note: string;
+      preferredDay: string | null;
+      createdAt: Date;
+    }>
+  >;
+  removeVisitRequest(id: string): Promise<void>;
   /** A landlord's requests without the files, for a data export. */
   exportFor(userId: string): Promise<unknown[]>;
 }
 
 export function createVerificationModule(
   platform: Platform,
-  modules: { audit: AuditApi; landlords: LandlordsApi; listings: ListingOwnership },
+  modules: { audit: AuditApi; landlords: LandlordsApi },
 ): { module: AppModule; api: VerificationApi } {
   const repository = createVerificationRepository({
     getDb: () => platform.db.get(),
@@ -36,7 +45,6 @@ export function createVerificationModule(
   const service = createVerificationService({
     repository,
     landlords: modules.landlords,
-    listings: modules.listings,
     events: platform.events,
     logger: platform.logger.child({ module: 'verification' }),
     audit: modules.audit,
@@ -70,11 +78,25 @@ export function createVerificationModule(
   };
   const api: VerificationApi = {
     hasSubmittedDocuments: service.hasSubmittedDocuments,
-    countPending: async () => {
-      const waiting = await repository.list({ status: 'submitted' });
-      const documents = waiting.filter((item) => item.kind === 'documents').length;
-      return { documents, visits: waiting.length - documents };
-    },
+    countPending: async () =>
+      (await repository.list({ status: 'submitted' })).filter((item) => item.kind === 'documents')
+        .length,
+    pendingVisitRequests: async () =>
+      (await repository.list({ status: 'submitted' })).flatMap((item) =>
+        item.kind === 'visit' && item.listingId !== null
+          ? [
+              {
+                id: item.id,
+                landlordUserId: item.landlordUserId,
+                listingId: item.listingId,
+                note: item.note,
+                preferredDay: item.preferredDay,
+                createdAt: new Date(item.createdAt),
+              },
+            ]
+          : [],
+      ),
+    removeVisitRequest: (id) => repository.removeVisitRequest(id),
     exportFor: async (userId) => (await service.listOwn(userId)).items,
   };
   return { module, api };

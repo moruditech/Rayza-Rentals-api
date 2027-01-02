@@ -1,5 +1,7 @@
 import { AppError, type PropertyDto } from '../../../shared/index.js';
 import type { Clock } from '../../../platform/clock/index.js';
+import type { EventBus } from '../../../platform/events/index.js';
+import type { Logger } from '../../../platform/logging/index.js';
 import type { AuditApi } from '../../audit/index.js';
 import type { LocationsApi, ResolvedArea } from '../../locations/index.js';
 import type { ListingRepository } from '../infra/listing-repository.js';
@@ -74,6 +76,8 @@ export function createPropertiesService(deps: {
   audit: AuditApi;
   clock: Clock;
   approved: ApprovedVersions;
+  events: EventBus;
+  logger: Logger;
 }): PropertiesService {
   async function requireArea(areaId: string): Promise<ResolvedArea> {
     const area = await deps.locations.resolveArea(areaId);
@@ -183,6 +187,19 @@ export function createPropertiesService(deps: {
         await deps.listings.reviewRentedForProperty(userId, id, now);
         for (const room of rooms) {
           if (await deps.approved.settle(userId, room.id)) queued += 1;
+        }
+      }
+
+      if (reviewNeeded) {
+        for (const room of rooms) {
+          try {
+            await deps.events.publish('ListingEdited', {
+              listingId: room.id,
+              landlordUserId: userId,
+            });
+          } catch (error) {
+            deps.logger.error('A listing edit handler failed', { listingId: room.id, error });
+          }
         }
       }
 

@@ -25,12 +25,6 @@ export const verificationDecisionSchema = z
   .object({ decision: z.enum(['approve', 'reject']), reason: note.optional() })
   .refine(needsReason, REASON);
 
-export const visitRequestSchema = z.object({
-  listingId: id,
-  note: note.optional(),
-  preferredDay: z.iso.date().optional(),
-});
-
 export const landlordSearchSchema = z.object({
   q: z.string().trim().min(3, 'Type at least 3 characters.').max(254),
 });

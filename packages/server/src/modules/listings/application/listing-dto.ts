@@ -37,6 +37,7 @@ export function toListingDto(
     freeFrom: record.status === 'rented' ? record.freeFrom : null,
     // D-16: a recorded visit shows as Visited, but never lifts a landlord who is not yet checked.
     tier: record.visited && record.tier !== 'registered' ? 'visited' : record.tier,
+    visitedAt: record.visited ? (record.visitedAt?.toISOString() ?? null) : null,
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
